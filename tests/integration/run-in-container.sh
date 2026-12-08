@@ -121,6 +121,12 @@ for f in $funcs; do
 done
 [ -z "$missing" ] && pass "dialplan applications and functions available" || fail "missing applications/functions:$missing"
 
+# The bundled prompts are GSM files: the format and a translator must be loaded,
+# or greetings and feature-code prompts play nothing.
+out=$(rx 'core show file formats')
+echo "$out" | grep -qw gsm && rx 'core show translation paths gsm' | grep -q 'gsm:8000.*->.*ulaw' \
+	&& pass "GSM prompts playable" || fail "GSM prompts playable" "$out"
+
 out=$(rx 'dialplan show')
 echo "$out" | grep -qi 'warning\|error' && fail "dialplan warnings" "$out" || pass "dialplan loads cleanly"
 

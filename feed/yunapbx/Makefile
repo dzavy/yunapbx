@@ -35,6 +35,8 @@ define Package/yunapbx
 	+asterisk-func-dialplan \
 	+asterisk-cdr \
 	+asterisk-format-wav \
+	+asterisk-format-gsm \
+	+asterisk-codec-gsm \
 	+asterisk-codec-alaw \
 	+asterisk-codec-ulaw \
 	+asterisk-codec-g722 \

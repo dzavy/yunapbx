@@ -32,6 +32,15 @@ call() {
 	pget status
 }
 
+# call_talk FROM NUMBER SECONDS: like call, but the caller sends a tone.
+call_talk() {
+	peer "database del test status" >/dev/null
+	pset talk "$3"
+	peer "channel originate Local/$2@t-$1 extension s@talk" >/dev/null
+	wait_for 40 test -n "$(pget status)"
+	pget status
+}
+
 expect() { # name got want [details]
 	if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', expected '$3')" "${4:-}"; fi
 }
@@ -118,10 +127,10 @@ expect "DND off: answered again" "$st" ANSWER
 # --- voicemail ------------------------------------------------------------------
 reset
 pset alice_mode ignore
-st=$(call bob 201 14)
+st=$(call_talk bob 201 15)
 expect "unanswered call goes to voicemail" "$st" ANSWER
 vm=/var/spool/asterisk/voicemail/default/201/INBOX
-wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1)"
+wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; grep -i voicemail /var/log/asterisk/messages* 2>/dev/null | tail -20)"
 
 # --- call history -------------------------------------------------------------------
 hist=$(ucode -e "
@@ -129,7 +138,8 @@ import { history } from 'yunapbx.cdr';
 let h = history({ direction: 'out' });
 print(h.total > 0 ? h.rows[h.total - 1].yuna_trunk : 'none', ' ', history({ direction: 'in' }).rows[0]?.yuna_did, '\n');
 " 2>&1)
-expect "call history records trunk and DID" "$hist" "prov 420222333202"
+# The newest inbound call is the forwarding test, to DID ...201.
+expect "call history records trunk and DID" "$hist" "prov 420222333201"
 
 asterisk -C /etc/peer/asterisk.conf -rx 'core stop now' >/dev/null 2>&1
 echo
