@@ -1,592 +1,771 @@
-# YunaPBX Rewrite — Specification
+# YunaPBX for OpenWrt — Specification
 
-Status: draft v0.1
-Source material: the legacy PHP codebase in this repository (fork of Starfish PBX), in particular `db/sql-full/schema.sql`, `admin/`, `user/`, `agi/` and `generator/`.
-
-This document describes **what** the new YunaPBX must do and the constraints it must respect. It uses the legacy code as a requirements source, not as a design to copy. Where the legacy design is wrong, the spec says so explicitly.
+Status: draft v0.2 (LuCI edition). It supersedes v0.1, the standalone-app draft, which is in git history.
+Source material: the legacy PHP codebase in this repository (fork of Starfish PBX), in particular `db/sql-full/schema.sql`, `admin/`, `agi/` and `generator/`.
 
 ---
 
-## 1. Goals and non-goals
+## 1. Product definition
 
-### 1.1 Goals
+**YunaPBX** turns an OpenWrt router into a small-office PBX that is configured entirely from **LuCI**.
 
-1. A **small, secure, modern** web UI for configuring an Asterisk PBX for a small office (1–100 extensions).
-2. Runs comfortably on **low-end hardware**: a Raspberry Pi, a small VPS, or an OpenWRT-class router with ~256 MB RAM. Single process, no mandatory external database server.
-3. **PJSIP only.** `chan_sip` is removed from current Asterisk and is not supported.
-4. **The database is the source of truth.** Asterisk config files are generated from it, and nobody edits them by hand.
-5. A complete dialplan that is **generated statically**. No PHP/AGI process is spawned per call.
-6. Two portals: **admin** (full configuration) and **user** (self-service for an extension owner).
-7. GPLv2-compatible licence. The legacy code is GPLv2, so **GPLv2-or-later** is recommended.
+**Context.** OpenWrt ships Asterisk in its telephony feed, but there has been no maintained GUI for it: `luci-app-asterisk` has been deprecated since Asterisk 17. YunaPBX fills that gap.
 
-### 1.2 Non-goals for v1
+### 1.1 Decisions already taken
 
+- **Admin only.** The only user is the LuCI administrator. There is no end-user portal. Per-user actions (DND, call forwarding, voicemail) are done **from the phone** with feature codes.
+- **OpenWrt only.** There is no standalone web server and no non-OpenWrt support.
+- **Configuration lives in UCI.** Asterisk config files are generated from it, and nobody edits them by hand.
+- **PJSIP only.**
+- **Pure static dialplan.** No AGI and no PHP. Nothing runs per call except Asterisk itself.
+
+### 1.2 Target users and hardware
+
+- **Users:** home labs, small offices (≤ 30 extensions), and branch offices with a SIP trunk and/or a GSM/LTE dongle.
+- **Minimum hardware:** 128 MB RAM and 32 MB flash, or extroot. 256 MB RAM is recommended.
+- **Storage:** recordings, voicemail, custom sounds and call history **require persistent storage**, either USB or extroot. See §7.
+
+### 1.3 Non-goals
+
+- An end-user portal.
 - Multi-tenancy.
-- Clustering or high availability.
-- FreeSWITCH or other engines.
-- Billing or rating.
-- Phone provisioning (auto-config of handsets). This is a candidate for v2.
+- Queues with agent login.
 - Fax.
-- A WebRTC softphone in the UI. This is a candidate for v2 and needs little more than a PJSIP WSS transport.
-- Network and time configuration of the host OS. The legacy code did this for OpenWRT only. In v1 it moves to an optional OpenWRT plugin (see §12).
+- Billing.
+- Phone auto-provisioning (candidate for v2).
+- SCCP.
+- Running on anything that isn't OpenWrt.
 
 ---
 
-## 2. Recommended architecture
+## 2. Packaging and architecture
 
-These are recommendations. Confirm them in §14 before implementation starts.
+The project ships as two OpenWrt packages, published as a custom feed (`src-git yunapbx https://…`) and later proposed upstream.
 
-| Concern | Recommendation | Rationale |
+| Package | Contents | Depends |
 |---|---|---|
-| Backend | **Go**, single static binary | Low RAM, trivial deployment on ARM/MIPS, good AMI/ARI libraries, easy cross-compile for OpenWRT. |
-| Storage | **SQLite** (WAL mode) by default; optional PostgreSQL/MySQL | No DB server on small boxes. Asterisk can write CDR/CEL to the same SQLite file or to a separate one. |
-| Migrations | Embedded, versioned SQL migrations (e.g. goose/atlas) | Replaces the legacy `Version` table and ad-hoc `install_upgrade_db.php`. |
-| UI | Server-rendered HTML + **htmx** + a small CSS framework (e.g. Pico/Simple.css) | No JS build chain and tiny payload. jQuery 1.3 and Smarty go away entirely. |
-| Templates | Go `text/template` for Asterisk configs, `html/template` for UI | `html/template` escapes context-aware by default. |
-| Asterisk control | **AMI** for reload, status and events; ARI optional later | AMI covers reload, device/registration state and queue status, and is available everywhere. |
-| API | JSON REST API under `/api/v1`, used by the UI where helpful and documented with OpenAPI | Enables scripting and future SPA or mobile clients. |
+| `yunapbx` | UCI defaults, procd init script, ucode config generator, rpcd ucode plugin, helper scripts | `asterisk` and the needed `asterisk-*` module packages, `ucode`, `ucode-mod-uci`, `ucode-mod-fs`, `rpcd-mod-ucode` |
+| `luci-app-yunapbx` | LuCI JavaScript views, menu, ACL, translations | `yunapbx`, `luci-base` |
 
-### 2.1 Process layout
+The backend is usable without LuCI: edit `/etc/config/yunapbx` with `uci` and run `/etc/init.d/yunapbx reload`. This also makes it testable without a browser.
+
+Optional modules are separate packages, so the base stays small:
+
+- `yunapbx-dongle`: chan_dongle support and SMS.
+- `yunapbx-recording`: needs storage, and optionally `lame`/`sox` for compression.
+
+### 2.1 Repository layout (new)
 
 ```
-yunapbx (single binary)
- ├─ HTTP server (admin UI, user UI, REST API)
- ├─ Config generator  → /etc/asterisk/yunapbx/*.conf  (included from the main confs)
- ├─ AMI client        → reloads, live status, event stream
- └─ Background jobs   → recording retention, voicemail cleanup, backups, CDR import if needed
+feed/
+  yunapbx/
+    Makefile
+    files/
+      yunapbx.config          → /etc/config/yunapbx   (defaults)
+      yunapbx.init            → /etc/init.d/yunapbx
+      yunapbx.uci-defaults    → /etc/uci-defaults/90-yunapbx (first-boot setup)
+    src/
+      generator/*.uc          → /usr/share/yunapbx/generator/
+      templates/*.ut          → /usr/share/yunapbx/templates/   (ucode template mode)
+      rpcd/yunapbx.uc         → /usr/share/rpcd/ucode/yunapbx.uc
+  luci-app-yunapbx/
+    Makefile                  (include ../../luci.mk)
+    htdocs/luci-static/resources/view/yunapbx/*.js
+    root/usr/share/luci/menu.d/luci-app-yunapbx.json
+    root/usr/share/rpcd/acl.d/luci-app-yunapbx.json
+    po/
+tests/
+  fixtures/*.uci   golden/*.conf   integration/
+legacy/            ← the current PHP code, moved here, read-only reference
 ```
 
-### 2.2 Config generation pipeline
+### 2.2 Runtime flow
 
-This is the core of the product and must be robust.
+```
+LuCI view (JS) ──uci set/commit──▶ /etc/config/yunapbx
+      │                                   │ procd reload trigger
+      │                                   ▼
+      │                     /etc/init.d/yunapbx reload
+      │                       1. ucode generator: validate + render → staging dir
+      │                       2. on error: keep last good config, write error report
+      │                       3. swap staging → live dir
+      │                       4. asterisk -rx "<module> reload" for changed files only
+      │
+      └──ubus call yunapbx.* ──▶ rpcd ucode plugin
+                                  status, last apply result, call log, sound upload,
+                                  voicemail list, secret generation, test call
+```
 
-1. The admin edits entities, which are saved to the DB and mark the config as **dirty**.
-2. The UI shows a persistent **"Apply changes"** banner listing the changed entities.
-3. On Apply:
-   1. Render all managed files into a **staging directory**.
-   2. Show a **diff** against the live files (optional preview).
-   3. **Validate.** Run every generated file through structural checks. Where possible, also run an Asterisk syntax check, e.g. load the files into a disposable Asterisk in CI or use `asterisk -rx "dialplan reload"` against staging. As a minimum, run golden tests and static validation of references.
-   4. **Atomically swap** staging and live (rename the directory or a symlink).
-   5. Reload only the affected modules via AMI (`pjsip reload`, `dialplan reload`, `module reload app_queue.so`, etc.).
-   6. If a reload fails, **roll back** to the previous files and report the error.
-4. Keep the last N applied config sets (default 10) for rollback.
+**Generated files:**
 
-Managed files live in their own directory and are pulled in with `#include` from stub files. YunaPBX never overwrites hand-written Asterisk config.
+- They go to **`/var/etc/yunapbx/`**, which is tmpfs. This avoids flash wear, and the files are regenerated at boot.
+- The yunapbx init script must run **before** Asterisk starts. Set the procd `START` ordering accordingly, or have the yunapbx init script call `/etc/init.d/asterisk start|reload` itself.
+- First-boot setup adds `#include /var/etc/yunapbx/<file>.conf` stubs to the Asterisk config files it manages, backing up the originals once.
+- The installer also enables the asterisk service. Verify how the current `asterisk` package does this (it may be an `enabled` option in `/etc/config/asterisk`).
 
-| File | Contents |
+| Generated file | Contents |
 |---|---|
-| `pjsip.conf` | transports, phone endpoints/auths/aors, trunk registrations/endpoints/identify |
-| `extensions.conf` | full dialplan (see §6) |
-| `queues.conf` | queues and static members |
-| `confbridge.conf` | bridge/user/menu profiles |
+| `pjsip.conf` | transport(s), phone endpoints/auths/aors, trunk registrations/endpoints/identify |
+| `extensions.conf` | full dialplan (§5) |
 | `voicemail.conf` | mailboxes, email settings |
 | `musiconhold.conf` | MOH classes |
-| `dongle.conf` | chan_dongle devices (optional module) |
-| `features.conf` | feature codes, parking |
-| `cdr*.conf` / `cel*.conf` | CDR/CEL backend config |
+| `confbridge.conf` | conference profiles |
+| `queues.conf` | simple queues / ring groups |
+| `features.conf` | transfer, parking, pickup codes |
+| `cdr*.conf` | call history backend (§6) |
+| `dongle.conf` | only with `yunapbx-dongle` |
+
+### 2.3 Apply semantics and errors
+
+- **LuCI's own Save & Apply** (with its connectivity rollback) is the commit mechanism. No custom staging UI is needed.
+- **The generator re-checks every value**, because UCI can be edited outside LuCI. LuCI checking forms client-side is not enough. On any error it **does not touch the live config**. It writes `/var/run/yunapbx/last_apply.json` with status, errors and a timestamp.
+- **Error display:** every YunaPBX page calls `ubus yunapbx.last_apply` and shows a red banner if the last apply failed. The banner lists each error with a link to the offending section.
+- **Rollback:** the previous good config set is kept in `/var/etc/yunapbx.prev/`. A **"Revert generated config"** action restores it, and it does not change UCI.
 
 ---
 
-## 3. Domain model
+## 3. UCI data model (`/etc/config/yunapbx`)
 
-The legacy schema has 78 tables. The model below keeps the domain concepts, fixes the structural problems, and drops what was redundant.
+### 3.1 Conventions
 
-### 3.1 Cross-cutting rules
+- **Entities are named sections**, e.g. `config phone 'alice'`. **References use section names**, never numeric IDs.
+- **Section names** are `[a-z0-9_]{1,24}`. LuCI generates them from the display name.
+- **Order matters** where noted. **Section order in the file is the evaluation order** (rules, IVR actions). LuCI uses sortable `GridSection`s.
+- **Lists** use `list` options.
+- **Booleans** are `'0'`/`'1'`.
 
-- Every table has `id INTEGER PRIMARY KEY`, `created_at` and `updated_at`. There are no `PK_`/`FK_` naming prefixes and no MyISAM-style missing foreign keys: all FKs are declared with `ON DELETE` behaviour.
-- Times are stored in UTC, and the system has one configured IANA timezone.
-- Lookup tables such as `Codecs`, `DTMFModes`, `NATTypes` and `RingStrategies` become **enums in code**. They are fixed by Asterisk and not user data.
-- The legacy pattern `*_Editable` (`Name_Editable`, `Password_Editable`, `Email_Editable`) becomes a single **user-permissions** set on the extension (§3.3).
+### 3.2 Destinations
 
-### 3.2 Destinations (new, unifying concept)
+A single string format is used wherever a call is sent somewhere. It replaces the legacy mix of `TimeoutExtension varchar`, `CallbackExtension`, `FK_Menu_*`+`FK_Action_*`, `TargetNumber` and so on.
 
-The legacy code points at "where a call goes" in at least six inconsistent ways. Examples: `TimeoutExtension varchar(20)`, `CallbackExtension`, `FK_Menu_Invalid` + `FK_Action_Invalid`, `Extension varchar(10)` in routes, and `TargetNumber`.
+```
+phone:<name>        ring a phone (with its DND/forward/voicemail logic)
+ringgroup:<name>    ring group / simple queue
+ivr:<name>          IVR menu (entry)
+voicemail:<name>    a phone's mailbox (optional ':busy' / ':unavail' greeting)
+conference:<name>   conference room
+external:<number>   dial out, through the outgoing rules of 'settings.default_route_context'
+hangup:<busy|congestion|hangup>
+timeswitch:<name>   route by timeframe (§3.12)
+```
 
-The new model uses a single typed **Destination**, stored as `(dest_type, dest_id, dest_data)`:
+**Rules for destinations:**
 
-| dest_type | dest_id refers to | dest_data |
+- LuCI provides **one reusable destination widget**: a type dropdown plus a target dropdown.
+- The generator resolves every destination to a `Goto()` target.
+- A destination that points to a missing section is an **apply error**.
+- Deleting a section in LuCI first warns which sections reference it.
+
+### 3.3 Global settings
+
+```
+config settings 'settings'
+    option country_code        '44'
+    option intl_prefix         '00'
+    option natl_prefix         '0'
+    option timezone            'Europe/London'   # default: system timezone
+    option sound_language      'en'
+    option storage             '/mnt/usb/yunapbx' # voicemail, recordings, sounds, CDR; empty = volatile (warn)
+    option ext_min_len         '3'
+    option ext_max_len         '4'
+    option sip_message         '1'                # SIP MESSAGE between phones
+
+config network 'network'
+    option sip_port            '5060'
+    option sip_tls_port        ''                 # empty = TLS off
+    option rtp_start           '10000'
+    option rtp_end             '10200'
+    option external_address    ''                 # public IP/hostname for NAT, auto-detect if empty
+    list   local_net           '192.168.1.0/24'   # default: derived from 'lan' interface
+    option bind_interface      'lan'              # which OpenWrt interfaces PJSIP binds to
+    option open_wan            '0'                # create fw4 rules for SIP/RTP on wan (with warning)
+
+config smtp 'smtp'
+    option host '' / port '587' / tls '1' / user '' / password '' / from ''
+
+config voicemail 'voicemail'
+    option max_msg_secs '180'
+    option attach '1'
+    option delete_after_email '0'
+    option email_subject '…'
+    option email_body '…'                         # placeholders: ${VM_NAME} ${VM_DUR} ${VM_MSGNUM} ${VM_MAILBOX} ${VM_CALLERID} ${VM_DATE}
+```
+
+### 3.4 Phones (legacy `Ext_SipPhones`)
+
+```
+config phone 'alice'
+    option enabled      '1'
+    option number       '201'
+    option name         'Alice Smith'
+    option secret       '<generated, ≥16 chars>'
+    option transport    'udp'          # udp | tcp | tls
+    list   codec        'g722'
+    list   codec        'alaw'
+    option dtmf_mode    'rfc4733'      # rfc4733 | inband | info | auto
+    option nat          '1'            # rewrite_contact/rtp_symmetric/force_rport
+    option max_contacts '1'
+    option cid_name     ''             # internal CID override
+    option outbound_cid ''             # external CID override (else trunk/rule CID)
+    list   route        'local'        # outgoing rules this phone may use (§3.7); emergency always allowed
+    list   pickup_group 'office'       # named call/pickup groups
+    option ring_timeout '25'
+    option voicemail    '1'
+    option vm_pin       '<generated digits>'
+    option vm_email     'alice@example.com'
+    option allow_forward '1'           # may set call forwarding via feature codes
+    option allow_dnd    '1'
+    option record       '0'            # with yunapbx-recording: 0 | in | out | both
+```
+
+**Defaults section.** A `config phone_defaults 'defaults'` section holds the default values LuCI pre-fills when a phone is created: codecs, DTMF, NAT, routes, voicemail, ring timeout. It replaces the legacy `Templates` tables. It only *stamps* values on creation, so the generator doesn't need inheritance logic.
+
+**Bulk create.** LuCI offers bulk creation from a number range, with generated secrets and PINs.
+
+### 3.5 Trunks (legacy `SipProviders`)
+
+```
+config trunk 'provider1'
+    option enabled        '1'
+    option name           'My SIP Provider'
+    option mode           'register'     # register | ip (peer, IP-authenticated)
+    option host           'sip.example.com'
+    option port           '5060'
+    option transport      'udp'
+    option outbound_proxy ''
+    option username       ''
+    option auth_user      ''             # if different from username
+    option secret         ''
+    option expiry         '300'
+    list   match          ''             # ip mode: source IPs/CIDRs for 'identify'
+    list   codec          'alaw'
+    option dtmf_mode      'rfc4733'
+    option cid_number     ''             # outbound CID override
+    option cid_name       ''
+    option cid_method     'from'         # from | pai | rpid  (legacy CallerIDMethod)
+    option trust_rpid     '0'
+    option from_user      ''             # legacy LocalUser / UserEqPhone / Voicepulse equivalents
+    option from_domain    ''
+    option user_eq_phone  '0'
+    option early_media    '1'
+    option direct_media   '0'
+    option qualify        '60'           # seconds, 0 = off
+    option cid_normalize  '1'            # +CC… / 00CC… → national format (§5.3)
+    option inbound        'did'          # did = use incoming routes | dest = send everything to 'inbound_dest'
+    option inbound_dest   'ivr:main'
+```
+
+**GSM dongles** (`yunapbx-dongle` only) use `config dongle '<name>'` with these options: `imei`, `name`, `inbound`, `inbound_dest`, `sms_dest` (an email address or a phone for SIP MESSAGE), `cid_normalize`. RSSI, operator and status are read live (§6) and never stored.
+
+### 3.6 Emergency numbers (legacy `EmergencyNumbers`)
+
+```
+config emergency
+    option number '112'
+    option trunk  'provider1'          # preferred; falls back to any up trunk/dongle
+```
+
+**Behaviour:**
+
+- Emergency numbers are reachable from **every** phone.
+- They bypass routes, DND, PINs and timeframes.
+- They are placed first in every phone context.
+
+### 3.7 Outgoing rules (legacy `OutgoingRules`, `OutgoingCIDRules`)
+
+These are evaluated in section order.
+
+```
+config route 'local'
+    option name     'Internal'
+    option type     'internal'          # internal | external
+
+config route 'national'
+    option name     'National'
+    option type     'external'
+    option prefix   '0'                 # dialled number starts with…
+    option min_len  '9'                 # digits after the prefix (legacy RestBetweenLow/High)
+    option max_len  '10'
+    option strip    '0'                 # legacy TrimFront
+    option prepend  ''                  # legacy PrependDigits
+    list   trunk    'provider1'         # ordered failover list (resolves legacy ProviderType GROUP)
+    list   trunk    'dongle1'
+    option cid_number ''                # CID for calls using this rule
+    option pin      ''                  # optional PIN prompt (e.g. for international)
+    option final    '1'                 # don't try further rules if all trunks fail
+```
+
+**Per-extension DIDs.** Outgoing caller ID per extension (legacy `OutgoingCIDRules`) is handled by:
+
+- `phone.outbound_cid`; and
+- an optional `config cid_map` section, which sets `cid_number = prefix + extension + offset` for a range of extensions.
+
+### 3.8 Incoming routing (legacy `IncomingRoutes`, `IncomingRules`)
+
+```
+config caller_rule                       # evaluated first, in order
+    option match    '0900'              # caller number prefix or exact
+    option exact    '0'
+    option timeframe ''                 # optional: only active inside this timeframe
+    option action   'block'             # block | dest
+    option block    'busy'              # busy | congestion | hangup
+    option dest     ''
+
+config did
+    option trunk    ''                  # empty = any trunk/dongle
+    option did      '442071234567'      # single
+    option did_end  ''                  # if set: range did..did_end
+    option strip    '8'                 # range mapping: strip N digits…
+    option add      '0'                 # …add offset → extension number
+    option dest     'phone:alice'       # used for single DIDs (ranges map to the resulting extension)
+```
+
+After caller rules, the DID is matched. If nothing matches, the call goes to the trunk's `inbound_dest`.
+
+### 3.9 Ring groups / simple queues (subset of legacy `Ext_Queues`)
+
+```
+config ringgroup 'sales'
+    option number    '600'
+    option name      'Sales'
+    option strategy  'ringall'          # ringall | rrmemory | leastrecent | fewestcalls | random | linear
+    list   member    'alice'
+    list   member    'bob'
+    option member_timeout '20'
+    option timeout   '60'
+    option moh       'default'          # empty = ringback
+    option announce_position '0'
+    option dest_timeout 'voicemail:alice'
+    option dest_empty   'voicemail:alice'
+```
+
+**Implementation:** Asterisk `Queue()` with static members. Agent login/logout (legacy `Ext_Agent`, `Ext_AgentLogin`) is **out of scope for v1**.
+
+### 3.10 IVR (legacy `IVR_Menus`, `IVR_Options`, `IVR_Actions`, `IVR_Action_Params`)
+
+```
+config ivr 'main'
+    option number     '700'             # optional: dialable internally
+    option name       'Main menu'
+    option dial_ext   '1'               # allow dialling extensions directly
+    option timeout    '5'
+    option retries    '3'
+    option sound_invalid ''             # sound name; empty = Asterisk default
+    option dest_timeout  'phone:alice'
+    option dest_fail     'voicemail:alice'
+
+config ivr_action                       # ordered list of actions run on menu entry
+    option ivr   'main'
+    option type  'play'
+    option sound 'welcome'
+    option interruptible '1'
+
+config ivr_option
+    option ivr  'main'
+    option key  '1'                     # 0-9 * #
+    option dest 'ringgroup:sales'
+```
+
+**IVR action types.** The legacy action set is reduced to what makes sense without AGI. Every action compiles to dialplan.
+
+| type | options | notes |
 |---|---|---|
-| `extension` | any extension (phone, queue, IVR, voicemail, conference, …) | — |
-| `ivr_menu` | IVR menu | optional entry action |
-| `voicemail` | extension's mailbox | `unavail` / `busy` greeting |
-| `external` | — | E.164 or dial string, routed through outgoing rules |
-| `hangup` | — | `hangup` / `busy` / `congestion` |
-| `timeframe_switch` | timeframe | destination when matched, destination when not matched |
+| `play` | `sound`, `interruptible` | `Background()` or `Playback()` |
+| `wait` | `seconds`, `interruptible` | |
+| `say_digits` / `say_number` | `value` (literal or `${VAR}`) | |
+| `set_var` | `name`, `value` | |
+| `set_cid` | `part` (name/number), `mode` (set/prepend/append), `value` | legacy `alter_callerid` |
+| `read_digits` | `var`, `max`, `beep` | legacy `record_digits` |
+| `if` | `var`, `op` (`=`,`!=`,`<`,`>`), `value`, `dest` | legacy `conditional_clause` |
+| `if_time` | `timeframe`, `dest` | legacy `time_clause` |
+| `pin` | `pin`, `dest_fail` | legacy `gatekeeper` |
+| `goto` | `dest` | legacy `goto_context`, `dial_extension`, `send_to_voicemail` all become this |
+| `hangup` | `cause` (normal/busy/congestion) | legacy `hang_up`, `give_busy` |
 
-Every place that sends a call somewhere uses a Destination. This includes IVR options and timeouts, queue overflow, incoming routes, trunk fallbacks, forwarding, and the operator extension. The generator resolves each Destination to a `Goto()` target, and the UI offers one consistent picker.
+**Deferred to v2:** `record_sound`, `playback_rec_sound`, `email_rec_sound` (recording a message and emailing it — this needs storage and a mail helper), and `play_digits` (DTMF out).
 
-### 3.3 Extensions
+**Generated dialplan:** one context per menu. Actions run in order, then `WaitExten(timeout)`. Options and the `i`/`t` handlers are generated with a retry counter.
 
-`extensions` is the shared table: `number` (unique, digits only), `name`, `kind`, `ivr_dialable` (callable from IVR "extension dialing"), `is_feature_code`.
+### 3.11 Conferences (legacy `Ext_ConfCenter*`)
 
-Each kind has a 1:1 detail table:
+```
+config conference 'board'
+    option number   '800'
+    option name     'Board room'
+    option pin      ''
+    option admin_pin ''
+    option moh_when_alone '1'
+    option announce_join  '0'
+    option wait_for_admin '0'           # legacy NoTalkTillAdmin
+    option end_when_admin_leaves '0'    # legacy HangupIfNoAdmin
+    option admin_only_talk '0'
+```
 
-| Kind | Legacy table | Purpose / key fields |
+**Implementation:** ConfBridge. The legacy "conference centre that prompts for a room number" is dropped. Each room has its own number.
+
+### 3.12 Timeframes (legacy `Timeframes`, `Timeframe_Intervals`)
+
+```
+config timeframe 'office_hours'
+    option name 'Office hours'
+    list   interval 'mon-fri 09:00-17:30'
+    list   interval 'sat 09:00-12:00'
+    list   exclude  '12-25'             # holidays (date or date range, optional year)
+    list   exclude  '2027-01-01'
+```
+
+**Format and matching:**
+
+- Interval syntax: `<weekday or range> <HH:MM-HH:MM>`, or a date or date range, in **24-hour time**. This drops the legacy AM/PM enum.
+- A timeframe matches if any `interval` matches and no `exclude` matches.
+- It compiles to `GotoIfTime()`.
+
+**Using a timeframe as a destination.** A time switch is its own section, so destinations never need nesting:
+
+```
+config timeswitch 'daynight'
+    option timeframe 'office_hours'
+    option dest_in   'ivr:main'
+    option dest_out  'voicemail:alice'
+```
+
+Destinations refer to it as `timeswitch:daynight`. There is deliberately no inline time-based destination syntax.
+
+### 3.13 Sounds and music on hold (legacy `Sound*`, `Moh_*`)
+
+**Sounds:**
+
+- Custom sounds are files in `<storage>/sounds/<lang>/<name>.<fmt>`.
+- They are **not stored in UCI**. The list is read from disk by rpcd.
+- Uploads go through LuCI's `cgi-upload` into `/tmp`. An rpcd method then validates the file and converts it with `sox` to 8 kHz wav, plus `g722` when wideband is enabled. It generates a safe file name and moves the file into storage.
+- **Record by phone:** feature code `*55<name-number>` records a prompt into `custom/<n>`.
+- System prompts are those of the installed `asterisk-sounds-*` packages. The legacy sound-packs/folders model is dropped.
+
+**Music on hold** uses `config moh '<name>'`, with options `name`, `random`, and the directory `<storage>/moh/<name>`. Files are uploaded and converted as above. `default` always exists.
+
+### 3.14 Feature codes
+
+Feature codes have built-in defaults and are overridable in `config features 'features'`.
+
+| Code | Function | Legacy equivalent |
 |---|---|---|
-| `phone` | `Ext_SipPhones` | PJSIP endpoint. SIP secret (generated, ≥ 16 chars), web/voicemail PIN (separate), email, DTMF mode, NAT profile, codecs (ordered), template, outgoing-rule set, feature flags, CID override, max contacts, recording policy. |
-| `agent` | `Ext_Agent` | A person who logs into queues from any phone. Same personal fields as a phone, without a device. |
-| `agent_login` | `Ext_AgentLogin` | Feature extension to log in or out of queues: require password, toggle mode, ask for agent number. |
-| `queue` | `Ext_Queues` | See §3.8. |
-| `ivr` | `Ext_IVR` | Entry point into an IVR menu (menu + optional start action). |
-| `voicemail` | `Ext_Voicemail` | Voicemail access ("main voicemail"): require PIN. |
-| `conference` | `Ext_ConfCenter` | Conference centre: invalid-retry count, transfer-on-fail destination. Rooms in §3.9. |
-| `virtual` | `Ext_Virtual` | Alias or forward: internal target extension **or** external number (a Destination). |
-| `dial_tone` | `Ext_DialTone` | DISA: PIN-protected outside dial tone (**must** require PIN and be rate-limited). |
-| `group_pickup` | `Ext_GroupPickup` | Pick up a ringing call within a set of members/groups, with admins who may use it. |
-| `directed_pickup` | `FC_DirectedPickup` | Feature code: `*8<ext>`-style pickup, with ACL of who may pick up whom. |
-| `call_monitor` | `FC_CallMonitor` | Feature code: listen/whisper/barge via ChanSpy, with ACL of monitors vs. monitored. |
-| `voicemail_fc` | `FC_Voicemail` | Feature code to reach your own mailbox directly. |
+| `*97` | own voicemail | `FC_Voicemail` |
+| `*98` | any voicemail (asks mailbox) | `Ext_Voicemail` |
+| `*72<dest>` / `*73` | unconditional forward on/off | `forward_calls` feature |
+| `*90<dest>` / `*91` | forward on busy on/off | |
+| `*92<dest>` / `*93` | forward on no answer on/off | |
+| `*78` / `*79` | DND on/off | |
+| `*8` | group pickup (own pickup groups) | `Ext_GroupPickup` |
+| `**<ext>` | directed pickup | `FC_DirectedPickup` |
+| `*55<n>` | record custom sound n | |
+| `70` | parking lot (`features.conf`) | `unpark_calls` feature |
+| `*69<ext>` | ChanSpy listen | `FC_CallMonitor`. **Off by default**, enabled per phone with `option can_spy '1'` |
 
-**User-editable permissions** per phone/agent replace `*_Editable`: `can_edit_name`, `can_edit_pin`, `can_edit_email`, `can_use_web_portal` (the legacy feature `web_tool_access`).
+**Storage of runtime state:**
 
-**Per-extension features** (legacy `Features` table): `voicemail`, `block_calls`, `forward_calls`, `voicemail_forwarding` (email), `web_tool_access`, `unpark_calls`. Store them as booleans or a bitset on the phone/agent, not as a join table.
-
-### 3.4 Groups and templates
-
-- **Group** (`Groups`, `Extension_Groups`): a named set of extensions. Used by recording rules, pickup/monitor ACLs, and outgoing rules (rules may target a "group" of trunks — see §3.6; the legacy `ProviderType='GROUP'` is ambiguous, see §14).
-- **Template** (`Templates` + `Template_*`): a named profile with defaults for new phones. It covers NAT, DTMF, codecs, features, outgoing-rule set, groups, IVR-dialable and permissions.
-  - **Decision needed:** does a template *stamp* values on creation (legacy behaviour), or is it *live-linked* so phones inherit later changes? Recommendation: live-linked, with per-field override.
-
-### 3.5 Trunks
-
-**SIP trunk** (legacy `SipProviders`):
-
-| Field group | Fields |
-|---|---|
-| Identity | name, mode `register` (provider) or `peer` (IP-authenticated, legacy `HostType`) |
-| Network | host, port, outbound proxy, transport (UDP/TCP/TLS) |
-| Auth | username, auth user, secret, registration expiry |
-| Caller ID | CID override (name, number), CID method: From / P-Asserted-Identity / Remote-Party-ID |
-| Media | codecs (ordered), DTMF mode, direct media (replaces `Reinvite`), jitterbuffer, early media |
-| Inbound | `identify` match IPs (for peer mode), "trust remote party id" (legacy `AlwaysTrust`), apply incoming rules (bool), default inbound Destination (legacy `CallbackExtension`) |
-| Health | qualify on/off and frequency |
-| Misc | `user=phone`, send from-user/from-domain overrides. The legacy `Voicepulse`, `LocalAddrFrom` and `LocalUser` flags map to PJSIP `from_user`/`from_domain` and are reviewed per field. |
-
-**GSM dongle** (legacy `Dongles`, optional module): name, IMEI, IMSI, MSISDN, default inbound Destination, apply incoming rules, SMS enabled. Status comes live from AMI and is not stored in a table.
-
-### 3.6 Outbound routing
-
-**Outgoing rule** (legacy `OutgoingRules`), evaluated in `order`:
-
-| Field | Meaning |
-|---|---|
-| `name` | label |
-| `prefix` | dialled digits must start with this (legacy `BeginWith`) |
-| `min_len` / `max_len` | number of digits **after** the prefix (legacy `RestBetweenLow/High`) |
-| `strip` | digits removed from the front (legacy `TrimFront`) |
-| `prepend` | digits added in front (legacy `PrependDigits`) |
-| `target` | internal extensions, a SIP trunk, a dongle, or an ordered **trunk list** for failover |
-| `final` | stop evaluating further rules if the call fails on this one |
-| `protected` | system rule (e.g. emergency) that users cannot delete |
-
-The generator emits dialplan patterns with an explicit length (`_<prefix>XXXX…`), one per length, as the legacy code did.
-
-- **Rule sets:** phones, templates and trunks reference a set of outgoing rules (legacy `Extension_Rules`, `Template_Rules`, `SipProvider_Rules`). The trunk set applies to calls arriving from that trunk when incoming rules are off.
-- **Emergency numbers** (`EmergencyNumbers`): always routable from every phone regardless of rule set, and never blocked by DISA/PIN, call-blocking or timeframes.
-- **Outgoing caller-ID rules** (`OutgoingCIDRules`): for an extension or range of extensions, on a given outgoing rule, set CID name/number. The number is either fixed or derived as *prefix + extension + offset* (legacy `Add`/`PrependDigits`), which gives DID-per-extension setups.
-
-### 3.7 Inbound routing
-
-- **Incoming route (DID)** (legacy `IncomingRoutes`):
-  - Matches on: trunk (any / specific SIP / specific dongle), and a DID either single or as a range `start..end`.
-  - Number manipulation: strip N leading digits and add an offset (maps DID ranges onto extension ranges).
-  - Then sends the call to a Destination.
-- **Incoming rule** (legacy `IncomingRules`), evaluated in order before DID routing:
-  - Matches on caller ID by exact number or prefix, optionally only within a timeframe.
-  - Action is `transfer` to a Destination, or `block` with busy / congestion / hangup.
-  - This is the global blocklist/allowlist.
-- **Caller-ID normalisation**, configurable per trunk and replacing the legacy hard-coded UK `macro-fix-international-code`:
-  - `+` → international prefix.
-  - Strip own country code → national prefix.
-  - Country and prefixes come from system settings.
-
-### 3.8 Queues and agents (legacy `Ext_Queues`, `Ext_Queue_Members`)
-
-- **Strategy:** ringall, rrmemory, leastrecent, fewestcalls, random. Add `linear` and `wrandom`, which modern Asterisk also supports.
-- **Ringing behaviour:** ring-in-use, member ring time, retry wait, wrap-up time, max length, timeout.
-- **Overflow destinations:** timeout, join-empty, max-length, max-cycles, operator (key 0). All are Destinations.
-- **Music and announcements:**
-  - MOH class, and whether to play MOH (or ringback) while waiting.
-  - Position/hold-time announcements and their frequency.
-  - Custom announcement sounds (pickup announcement, you-are-next, there-are, calls-waiting, hold-time, minutes, thank-you).
-- **Agent call handling:** ack-call (agent must press a key) and missed-calls-allowed before auto-logout.
-- **Members:** phones or agents, with order/penalty and "login required" (dynamic) vs. static.
-- **Live member status** comes from AMI (`QueueStatus`, `QueueMember*` events). The legacy `*_Status` tables are not used.
-
-### 3.9 Conferences (legacy `Ext_ConfCenter_*`) → ConfBridge
-
-- A conference centre extension prompts for a **room number**.
-- **Room settings:** number, owner, admins (extensions), entry sound, MOH when alone, operator/transfer Destination, admins-only-talk, hang up when last admin leaves, mute until admin joins, optional PIN.
-- Room owners can edit their rooms from the user portal.
-
-### 3.10 IVR
-
-- **Menu** (legacy `IVR_Menus`):
-  - name and description;
-  - allow direct extension dialing (only for `ivr_dialable` extensions);
-  - digit timeout and retries;
-  - three handlers, each a prompt sound plus a Destination: **invalid** input, **timeout**, and **retries exhausted**.
-- **Options** (legacy `IVR_Options`): key `0-9`, `*`, `#` → Destination (another menu, or a specific action within a menu).
-- **Actions** (legacy `IVR_Actions` + `IVR_Action_Params`) are an **ordered** list per menu. They run on entry and then the menu waits for input.
-
-  Replace the key/value param table with a typed `params JSON` column, validated per action type by the backend. Many params may be a literal **or** a channel variable (the legacy `Var[...]` fields). Model them as `{ "value": "…" }` or `{ "var": "NAME" }`.
-
-| Action type | Params |
-|---|---|
-| `play_sound` | sound, language, interruptible |
-| `wait` | seconds, interruptible |
-| `say_digits` | digits (lit/var) |
-| `say_number` | number (lit/var) |
-| `play_digits` | digits (lit/var), tone duration, gap (DTMF playback) |
-| `record_digits` | variable name, max length, beep |
-| `record_sound` | variable name (recording path stored in var) |
-| `playback_rec_sound` | sound (var) |
-| `email_rec_sound` | email address, sound (var) |
-| `set_variable` | name, value |
-| `alter_callerid` | section (name/number), method (set/prepend/append), text (lit/var) |
-| `dial_extension` | extension (lit/var) |
-| `send_to_voicemail` | extension (lit/var) |
-| `goto_context` | menu, entry action |
-| `conditional_clause` | variable, operator, value; Destination if true |
-| `time_clause` | timeframe; Destination if inside |
-| `gatekeeper` | PIN variable or fixed PIN; continue or fail |
-| `give_busy` | — |
-| `hang_up` | — |
-
-IVRs compile to **pure dialplan**: one context per menu, with a priority per action. The legacy design ran IVRs in a per-call PHP AGI (`agi/Extension_IVR.php`), and that is explicitly rejected.
-
-The UI should offer an ordered action list with drag-to-reorder. A visual flow view is a v2 nice-to-have.
-
-### 3.11 Timeframes (legacy `Timeframes`, `Timeframe_Intervals`)
-
-- **A timeframe** is a name, optionally owned by an extension so users can manage their own.
-- **Each interval** has:
-  - an optional date range;
-  - an optional weekday range (Mon–Sun, may wrap);
-  - an optional time-of-day range in **24-hour `HH:MM`** (legacy stored `"9:00"` + `AM/PM` enum — drop this).
-- A timeframe matches if **any** interval matches.
-- Timeframes generate `GotoIfTime()` / `IFTIME` conditions in the system timezone.
-- **Used by:** incoming rules, IVR time clauses, the `timeframe_switch` Destination, and user call-forwarding schedules.
-- **Holidays:** model them as timeframes with date-only intervals. Optional iCal import is a v2 feature.
-
-### 3.12 Sounds and music on hold
-
-- **Sound folders**, **sound entries**, **sound files** per **language**, plus **sound packs** (legacy `SoundFolders/Entries/Files/Languages/Packs`).
-  - A *sound entry* is a logical prompt ("welcome"), and it has one file per language.
-  - System entries (shipped Asterisk prompts) are read-only, and user entries can be uploaded or recorded.
-- **Uploads:**
-  - Accept wav/mp3/ogg.
-  - Convert server-side (sox/ffmpeg) to formats Asterisk plays natively (`wav` 8 kHz, plus `g722`/`sln16` when wideband is enabled).
-  - Enforce size limits.
-  - Sanitise filenames (generate them; never trust the client name).
-- **Record by phone:** a feature code that records a prompt into a sound entry.
-- **MOH groups** (legacy `Moh_Groups`, `Moh_Files`): name, description, volume, ordered or random playback, protected default class. Uploaded files are converted as above.
-
-### 3.13 Voicemail
-
-- **Per-mailbox settings:** PIN, email, attach audio, delete after email, greeting management.
-- **Global settings** (legacy `Settings` `Voicemail_*`): from address, operator extension, allow web login, external notify, and email template with placeholders (`%VM_NAME%`, `%VM_DUR%`, `%VM_MSGNUM%`, `%VM_MAILBOX%`, `%VM_CALLERID%`, `%VM_DATE%`, download links).
-- **Email delivery** uses SMTP settings in the app (host, port, TLS, auth), and Asterisk's `mailcmd` points at a small helper or at sendmail.
-- **One-click email links** (download, mark read, delete) must use **signed, expiring tokens**, not guessable IDs.
-
-### 3.14 Call recording (legacy `RecordingRules*`, `RecordingLog`)
-
-- **A rule** applies to extensions and/or groups, for incoming, outgoing and/or queue calls.
-- **The rule's lifetime:** ends after N recordings or at a date; set a minimum length to keep (discard shorter).
-- **Retention:** keep at most N recordings or N MB; there is also a backup flag.
-- **Storage:** recordings are made by `MixMonitor` into a configured directory and optionally converted to mp3/opus by a background job. The legacy code shells out to `lame` inside MixMonitor, which is a fragile post-command.
-- **The recording log** links each recording to its call (linkedid).
-- **Access:**
-  - Admins see all recordings.
-  - Users see recordings of their own calls only, if the feature is enabled.
-  - Downloads are authorised and streamed with range support.
-- **Legal notice:** optional "this call may be recorded" announcement per rule.
-
-### 3.15 Call log, CDR and CEL
-
-- Asterisk writes **CDR and CEL** to the DB using its own backend (`cdr_adaptive_odbc`/`cdr_sqlite3_custom`, `cel_*`).
-- YunaPBX builds a **friendly call log** (legacy `CallLog`, `CallLog_Details`): direction (LOCAL/IN/OUT), caller and callee resolved to extension/trunk/name, duration, billsec, disposition, and an event timeline per call (from CEL, grouped by `linkedid`).
-  - Build it on read or with an incremental background job.
-  - Do **not** write it from AGI.
-- **Admin:** full call log with filters (date, extension, trunk, direction, disposition) and CSV export.
-- **User:** own calls only.
-
-### 3.16 System settings (legacy `Settings`)
-
-A typed settings model, not free-form key/value:
-
-- **Network:** external IP/hostname for NAT, local networks, SIP/RTP ports, TLS certificate (ACME support desirable).
-- **Locale:** timezone, country, international/national prefixes, default sound language.
-- **Voicemail and SMTP** (see §3.13).
-- **Agents:** default ack-call and missed-calls-before-logout.
-- **Backups** (see §8).
-
-### 3.17 Accounts
-
-- **Admin users** (legacy `Admins`, md5 passwords): username, **argon2id/bcrypt** hash, role (`admin` | `readonly`), optional TOTP 2FA, last login.
-- **Extension users** sign into the user portal with **extension number + web PIN/password**. This is separate from the SIP secret and the voicemail PIN. The user portal can be disabled per extension.
+- Forward and DND state is runtime state, stored in **AstDB**, not UCI.
+- It survives reboot only if `astdb.sqlite3` lives on persistent storage. The installer points Asterisk's `astdbdir` at `<storage>`.
+- LuCI shows this state on the phones page and lets the admin clear it, via rpcd → `asterisk -rx "database del …"`.
 
 ---
 
-## 4. Admin portal — functional requirements
+## 4. LuCI application
 
-The menu mirrors the legacy admin structure (`admin/*.php`). Every list supports search, sort and pagination.
+### 4.1 Menu (`Services → PBX`)
 
-1. **Dashboard / System status:**
-   - registered phones (UA, IP, status) and trunk registrations (status, latency);
-   - dongles (RSSI, operator);
-   - active calls and queue status;
-   - disk, CPU, memory and uptime, read from `/proc` and syscalls. No `exec('ifconfig')`.
-2. **Extensions:** list grouped by kind, and create using a type picker plus optional template. Edit and delete; delete warns if the extension is referenced by any Destination and blocks it until the references are fixed. Bulk create phones from a CSV or a number range.
-3. **Groups.**
-4. **Templates.**
-5. **Trunks:** SIP and dongles.
-6. **Outgoing rules:** ordered, with drag-to-reorder. Also outgoing CID rules and emergency numbers.
-7. **Incoming rules and routes.**
-8. **IVR:** menus, options and actions.
-9. **Queues:** includes a live member and caller view.
-10. **Conferences.**
-11. **Timeframes.**
-12. **Sounds and music on hold.**
-13. **Voicemail settings.**
-14. **Recording:** rules and log, with a player.
-15. **Call log:** includes a details timeline.
-16. **Settings.**
-17. **Backups:** create, download, restore, schedule.
-18. **Admin users.**
-19. **Apply changes:** diff, apply and roll back (§2.2).
-20. **Audit log:** who changed what and when, for every mutation.
+1. **Overview:**
+   - Asterisk running/version;
+   - last apply result;
+   - phones registered (n/m) and trunk registration states;
+   - active calls;
+   - storage free space.
 
-## 5. User portal — functional requirements
+   It auto-refreshes with `poll.add`.
+2. **Phones:**
+   - a grid with number, name, registration status (live), IP and user agent;
+   - forward and DND badges;
+   - edit in a modal with tabs (General / Media / Routing / Voicemail / Features);
+   - bulk create;
+   - a "show credentials" button with QR code for softphones (v1.1).
+3. **Trunks:** SIP trunks with live registration and latency, and dongles (with the module) with RSSI and operator.
+4. **Outgoing rules:** a sortable grid of routes, plus emergency numbers and CID mapping.
+5. **Incoming:** caller rules (sortable), DIDs and time switches.
+6. **Ring groups.**
+7. **IVR:** menu list; editing a menu shows a sortable actions grid and an options grid.
+8. **Conferences.**
+9. **Timeframes:** an interval editor with weekday checkboxes and time inputs, which writes the compact syntax.
+10. **Sounds & MOH:** upload, play in the browser, delete.
+11. **Call history:** filterable table (date, phone, trunk, direction, disposition) and CSV export.
+12. **Voicemail:**
+    - list messages per mailbox (count, date, caller);
+    - play or download via `cgi-download`, and delete.
+    - Admin access to voicemail is an intentional, documented admin capability.
+13. **Settings:** global, network, SMTP (with a "send test email" button), voicemail and feature codes.
+14. **Diagnostics:**
+    - view generated config files (read-only);
+    - Asterisk log tail;
+    - "originate test call to phone X";
+    - SIP debug toggle;
+    - "revert generated config".
 
-From legacy `user/*.php`, plus small additions:
+### 4.2 UI requirements
 
-1. Sign in with extension and password.
-2. **My account:** change name, email and PINs, subject to the permissions in §3.3. View SIP credentials and connection details, with a QR code for softphones as a v1.1 item.
-3. **Voicemail:** list, play in the browser, download, mark read and delete; change greetings.
-4. **Call log:** own calls only.
-5. **Call forwarding and DND:** unconditional, busy and no-answer destinations, optionally gated by a personal timeframe.
-6. **Personal blocklist:** caller numbers/prefixes, if the `block_calls` feature is enabled.
-7. **My timeframes.**
-8. **My conference rooms:** for owners.
-9. **My recordings:** if permitted.
+- **Forms:** use `form.Map`/`GridSection`/`TypedSection` and LuCI datatypes for client-side checks. The custom widgets are:
+  - a **destination picker**;
+  - a **timeframe interval editor**;
+  - a **sound picker** (with a play button);
+  - **secret fields** with generate and show/hide.
+- **Live data** comes only through `rpc.declare` calls into the `yunapbx` ubus object.
+- **Strings:** every string is wrapped in `_()` for translation; English comes first.
+- **Browsers:** must work in the LuCI-supported browsers and with the default Bootstrap theme, and must not break other themes.
+
+### 4.3 rpcd ubus API (`yunapbx`)
+
+| Method | Returns / does |
+|---|---|
+| `status` | asterisk up/version, uptime, active channels, storage usage |
+| `endpoints` | per phone: registered contacts (IP, UA, RTT), state |
+| `trunks` | per trunk: registration state, qualify RTT; per dongle: state, RSSI, operator |
+| `last_apply` | contents of `last_apply.json` |
+| `revert` | restore previous generated set and reload |
+| `generated_files` / `generated_file {name}` | list / read generated configs |
+| `runtime_state` / `clear_state {phone,key}` | forward/DND from AstDB |
+| `calls {from,to,phone,trunk,direction,limit,offset}` | call history query |
+| `voicemail_list {mailbox}` / `voicemail_delete {mailbox,id}` | voicemail management |
+| `sounds` / `sound_import {tmpfile,name,lang}` / `sound_delete` | sound management |
+| `moh_import {tmpfile,class}` / `moh_delete` | MOH management |
+| `gen_secret {kind}` | random SIP secret or numeric PIN |
+| `test_email` / `test_call {phone}` | diagnostics |
+| `log_tail {lines}` | Asterisk log |
+
+**Implementation:**
+
+- Prefer **AMI** over `asterisk -rx` + text parsing where the output format is unstable. Use AMI if a ucode socket module is available on the target; `asterisk -rx` is acceptable for v1.
+- AMI is bound to `127.0.0.1` with a random secret generated at install.
+- The ACL file grants these methods, the `yunapbx` UCI config, and `cgi-io` upload/download only for the YunaPBX storage paths.
 
 ---
 
-## 6. Dialplan design
+## 5. Dialplan design
 
-Requirements for the generated `extensions.conf`:
+### 5.1 Context structure
 
-- **Context-per-entity** naming with stable IDs, as in the legacy design:
-  - `ext<id>-in`: calls placed *by* the extension;
-  - `ext<id>-out`: calls delivered *to* the extension;
-  - `trunk<id>-in`;
-  - `rule<id>`;
-  - `ivr<id>`;
-  - `queue<id>`;
-  - and so on.
-- **Phones:** each phone's endpoint `context` is its own `ext<id>-in`. That context includes:
-  - internal extensions;
-  - emergency numbers;
-  - feature codes the phone is entitled to;
-  - the phone's outgoing-rule contexts, in rule order.
+- `ph-<name>`: each phone's PJSIP `context`. It includes, in this order:
+  1. emergency;
+  2. feature codes (only those the phone is allowed);
+  3. internal extensions;
+  4. the phone's routes in route order.
+- `int`: all internal numbers (phones, ring groups, IVRs, conferences, parking).
+- `route-<name>`: patterns for one outgoing rule. There is one pattern per allowed length (`_<prefix>XXXX…`), as in the legacy generator. It tries the trunks in order with `Dial()`, and continues to the next rule unless `final` is set.
+- `tr-<name>-in`: each trunk's inbound context, in this order:
+  1. CID normalisation;
+  2. caller rules;
+  3. DIDs;
+  4. the trunk's default destination.
 
-  This gives **per-extension dialing permissions without runtime lookups**.
-- **Inbound:** each trunk's inbound context runs CID normalisation, then incoming rules, then DID routes, then the trunk's default Destination.
-- **Every extension delivery path** handles, in this order:
-  1. DND;
-  2. forwarding (unconditional/busy/no-answer, timeframe-aware);
-  3. recording rules;
-  4. ringing via `Dial()` with a ring timeout;
-  5. voicemail on busy or no answer.
+  **Inbound contexts never include route contexts.** This is a toll-fraud guard and is verified by tests.
+- `ivr-<name>`, `rg-<name>`, `conf-<name>`, `ts-<name>`: one context per entity.
 
-  Implement this as a `Gosub` subroutine, not a deprecated `Macro`.
-- **SIP MESSAGE** (instant messaging between phones): keep the legacy `msg<number>` → `MessageSend` routing, gated by a setting.
-- **Hints** for every phone and for parking slots, for BLF.
-- **Channel variables** are prefixed `YUNA_` (legacy: `YUNA_CALLDIRECTION`), so the call log can classify calls.
-- **Runtime state** lives in AstDB rather than in regenerated config, so it takes effect without a reload. This covers DND, forwarding, queue login and call-block lists. The web UI writes it via AMI `DBPut`.
-- **Security:** inbound trunk contexts must **never** be able to reach outgoing rules unless explicitly configured. This prevents toll fraud. DISA requires a PIN and logs every use.
+### 5.2 Ringing a phone
+
+There is one `Gosub(yuna-dial-phone,s,1(<name>))` subroutine. Do not use the deprecated `Macro`. It does, in order:
+
+1. DND check;
+2. unconditional forward;
+3. recording (if enabled);
+4. `Dial(PJSIP/<name>, ring_timeout)`;
+5. on BUSY, the busy forward or voicemail;
+6. on NOANSWER, the no-answer forward or voicemail.
+
+**Loop guard.** Forwards to external numbers go through the `external:` path with the *forwarding* phone's routes and CID. A forward-hop counter stops loops.
+
+### 5.3 Caller-ID normalisation
+
+This is driven by `settings.country_code`, `intl_prefix` and `natl_prefix`, and is applied to inbound calls from trunks that have `cid_normalize` on:
+
+- `+CCxxx` or `<intl>CCxxx` (own country) → `<natl>xxx`;
+- `+yyxxx` (other country) → `<intl>yyxxx`.
+
+This replaces the legacy hard-coded UK macro (`0044`).
+
+### 5.4 Other
+
+- **Hints:** every phone and parking slot gets a hint, for BLF.
+- **SIP MESSAGE:** when `settings.sip_message=1`, `msg`-prefixed routing between phones is kept as in the legacy design, and only between phones.
+- **Channel variables** are prefixed `YUNA_`. In particular `YUNA_DIR` is set to `in`/`out`/`local` so call history can classify calls.
 - **Legacy bugs not to repeat:**
-  - The incoming-route template references `$OutgoingRule` inside the incoming loop.
-  - The CID macro hard-codes `0044` (UK).
-  - MixMonitor shells out to `lame` and `rm`.
+  - incoming-route template using the outgoing-rule variable;
+  - hard-coded country code;
+  - MixMonitor post-command shelling out to `lame` and `rm`.
 
 ---
 
-## 7. Security requirements
+## 6. Call history
 
-Non-negotiable. The legacy code fails nearly all of these.
-
-1. **Database access:** parameterised queries only, with no string-built SQL anywhere.
-2. **Passwords:** hashed with argon2id or bcrypt. Admin login is rate-limited, with optional TOTP.
-3. **Sessions:** secure, HttpOnly, SameSite cookies, rotated on login and with an idle timeout. CSRF tokens are required on every state-changing request.
-4. **Output escaping:** context-aware for every value placed in HTML. Values placed in Asterisk config files are validated against strict per-field patterns, so a name containing `\n[evil]` cannot inject a context or option. **Config injection is the PBX equivalent of SQL injection.**
-5. **Credentials:**
-   - SIP secrets are generated, ≥ 16 chars, and never set to the extension number.
-   - Web, voicemail and SIP credentials are separate.
-   - Warn about weak secrets.
-6. **Install defaults:**
-   - The installer sets a random admin password, a random AMI secret, and AMI bound to localhost only.
-   - The installer sets a DB user with least privilege, or uses SQLite with file permissions.
-   - There are no `admin/admin` or `root`/empty defaults (the legacy `config/yunapbx.php` has both).
-7. **Least privilege:** the web process runs as an unprivileged user and only writes its own config directory, sounds and recordings. Reloads go through AMI, not `sudo`/`exec`.
-8. **File handling:** uploads are validated by content type, size-limited, renamed server-side and stored outside the web root. There is no path built from user input.
-9. **Fraud guardrails:**
-   - per-extension and global limits on concurrent outbound calls;
-   - optional international-call PIN;
-   - alerting on unusual outbound volume (v1.1);
-   - an optional built-in fail2ban-style block for repeated SIP auth failures, read from the AMI security events.
-10. **TLS:** HTTPS by default, using a self-signed certificate or ACME.
-11. **Audit log:** of all configuration changes and logins.
+- **Backend:** Asterisk writes CDRs with `cdr_custom` to CSV at `<storage>/cdr/Master.csv`. If the target build has the module, `cdr_sqlite3_custom` is an option instead. CEL is **not** used in v1.
+- **Required fields:** `start`, `answer`, `end`, `duration`, `billsec`, `src`, `dst`, `channel`, `dstchannel`, `disposition`, `uniqueid`, `linkedid`, `${YUNA_DIR}`, and the trunk name.
+- **Reading:** rpcd `calls` reads the file in reverse, then filters and paginates.
+- **Rotation:** monthly, done by a cron entry the package installs. Keep N months; the default is 12.
+- **No storage:** with no storage configured, CDR goes to `/tmp` with a 1 MB cap, and LuCI shows a "history is volatile" warning.
 
 ---
 
-## 8. Backup and restore
+## 7. Storage
 
-- **Contents:** a backup is a single archive holding a DB snapshot (SQLite `VACUUM INTO` or a dump), custom sounds, MOH files and settings. Recordings and voicemail are optional and can be large (legacy `Backups.Optionals`).
-- **When:** manual, or scheduled (daily/weekly) with a retention count.
-- **Where:** local disk or remote (SFTP/S3-compatible, v1.1).
-- **Restore:** restore validates the schema version, migrates forward, regenerates configs, then applies them.
+Flash wear and RAM are the main constraints on routers.
 
-## 9. API
+- `settings.storage` is the root for `voicemail/`, `recordings/`, `sounds/`, `moh/`, `cdr/` and `astdb/`.
+- **Asterisk paths:** the installer configures Asterisk's `astspooldir` (voicemail) and `astdbdir` to point there.
+- **Default `/var/spool/asterisk` is tmpfs on OpenWrt, which means voicemail is lost on reboot.** LuCI must show a persistent warning until storage is configured.
+- **When storage is missing at boot** (e.g. USB not mounted), YunaPBX starts with features that need storage disabled, and reports this on the Overview page. It never fills tmpfs.
+- **Backups:** `/etc/config/yunapbx` is included in OpenWrt's backup and sysupgrade automatically. `<storage>` is not, and this is documented. An optional "Backup storage" button creates a tar archive for download.
 
-- REST + JSON, versioned under `/api/v1`, covering every entity in §3, plus `POST /apply` and `GET /status`.
-- **Auth:** session cookie for the UI, and **API tokens** (scoped, revocable) for scripts.
-- An OpenAPI document is generated from the code.
+---
 
-## 10. Non-functional requirements
+## 8. Security requirements
+
+LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the rest.
+
+1. **Server-side validation in the generator** for every UCI value. LuCI checks are not sufficient on their own.
+   - Each option has a strict pattern: names `[A-Za-z0-9 ._-]`, numbers `[0-9*#+]`, hostnames, CIDRs.
+   - Values that could inject Asterisk config (newline, `[`, `;`, `,` and `)` in application arguments) are **rejected**, not escaped.
+2. **Secrets:**
+   - SIP secrets are generated at ≥ 16 chars, and the extension number is never used as the secret.
+   - The generator **refuses** secrets shorter than 12 characters or equal to the username.
+   - Voicemail PINs are separate from SIP secrets.
+3. **Asterisk exposure:**
+   - Default bind is LAN only, and `open_wan=0`.
+   - Turning on `open_wan` shows a warning and creates explicit fw4 rules (SIP port + RTP range). It recommends TLS and `ip` mode trunks with `match`.
+   - AMI is bound to localhost with a random secret.
+4. **Toll-fraud guards:**
+   - inbound contexts can never reach routes (§5.1), and tests check this;
+   - an optional PIN per route (for international routes);
+   - a limit on concurrent outbound calls per phone (`GROUP_COUNT`) and globally;
+   - (v1.1) a ban on repeated SIP auth failures, by feeding Asterisk security events into an nftables set.
+5. **File handling:**
+   - The rpcd file methods accept only temporary files from `cgi-upload` and names generated by the server.
+   - They never build paths from user input outside the YunaPBX storage folders.
+   - They check file content with `sox`/`file` before conversion.
+6. **ACL:** a read-only ACL group (`luci-app-yunapbx-ro`) for status pages, and a read-write group for configuration.
+
+---
+
+## 9. Non-functional requirements
 
 | Area | Requirement |
 |---|---|
-| Footprint | < 50 MB RSS idle with 50 extensions; binary < 30 MB; runs on ARMv7/ARM64/x86-64 (MIPS best-effort). |
-| Asterisk versions | Asterisk **20 LTS and 22 LTS**. Detect the version at startup and refuse unsupported ones. |
-| Performance | Apply (generate + reload) < 3 s for 100 extensions on a Raspberry Pi 4. |
-| Browser support | Last two versions of evergreen browsers; usable on mobile for the user portal. |
-| Accessibility | Semantic HTML, keyboard navigable, labelled forms. |
-| i18n | All UI strings externalised; English first. Sound languages are independent of UI language. |
-| Logging | Structured logs to stdout/syslog. No `die(print_r($db->errorInfo()))`: never leak SQL or internals to the browser. |
-| Packaging | `.deb`, Docker image (with Asterisk, for evaluation), OpenWRT package (§12). |
+| OpenWrt | Current stable release and the previous one, plus snapshot. Build for the package architectures that have Asterisk in the telephony feed. |
+| Asterisk | The version shipped by the targeted OpenWrt branch. The feed master is currently on 23.x; the generator must support the 22 LTS and 23 config syntax. Check the version at runtime and show a warning outside the tested range. |
+| Footprint | `yunapbx` + `luci-app-yunapbx` < 300 KB installed, excluding Asterisk. No resident daemon besides Asterisk. |
+| Apply time | Generate + reload < 3 s for 30 phones on a MT7621-class router. |
+| Robustness | Never leave Asterisk with a half-written config. A failed apply keeps the previous config running. |
+| i18n | English first. `.po` files are in the standard LuCI layout. |
+| Licence | GPLv2-or-later. Not Apache-2.0 like most LuCI apps, because of legacy-derived code. Confirm this if no legacy code ends up being reused. |
 
-## 11. Testing strategy
+---
 
-1. **Unit tests** for validation, rule evaluation (outgoing rule matching, DID-range math, CID rules) and timeframe matching.
-2. **Golden-file tests** for the generator: a fixture DB in, expected `.conf` files out. This is the most important test layer.
-3. **Integration tests** in CI against a real Asterisk container:
-   - apply the config and assert there are no load errors;
-   - use `dialplan show` and `pjsip show endpoints`;
-   - place test calls with SIPp or `originate` through local channels, covering internal call, outbound via a test trunk, DID → IVR → queue, voicemail on no answer, and a blocked caller.
-4. **Security tests:** a CSRF check on every POST route; a config-injection fuzz test that feeds every text field with newline, `[`, `;`, `,` and `)` and asserts the generated config is either rejected or safely escaped; and an authorisation matrix (user A cannot read user B's voicemail, recordings or calls).
-5. **Migration test:** import from the legacy YunaPBX/Starfish MySQL schema (§13).
+## 10. Testing
 
-## 12. Optional modules
+1. **Generator unit and golden tests** run on the host with `ucode`. Each UCI fixture produces expected `.conf` files. This is the primary test layer, run on every commit.
+2. **Validation tests** feed every option with injection payloads (newline, `[`, `;`, `,`, `)`, `${…}`) and assert the apply is rejected.
+3. **Integration tests** use the OpenWrt rootfs container image or an x86-64 QEMU image with the packages from the build:
+   1. install the packages;
+   2. apply the fixture configs;
+   3. assert Asterisk loads them with no errors (`dialplan show`, `pjsip show endpoints`);
+   4. place calls with SIPp: phone→phone, phone→trunk (a second Asterisk acts as the "provider"), DID→IVR→ring group, no answer→voicemail, blocked caller, emergency bypass, and **inbound call trying an outbound number must fail**.
+4. **Build test:** `luci-app-yunapbx` and `yunapbx` must build in the OpenWrt SDK in CI for at least one architecture.
+5. **UI smoke test** (optional): Playwright against the container's LuCI. Log in, create a phone, apply, and see it appear in the generated config.
 
-These ship as separate build tags or plugins so the core stays small:
+---
 
-- **chan_dongle:** dongles, SMS inbox/outbox, USSD.
-- **OpenWRT host integration:** network interface, NAT and NTP/timezone through UCI. This replaces the legacy `Network*`/`Time*` admin pages.
-- **SCCP:** listed as "planned" in the legacy README. Recommendation: drop it unless there is real demand.
+## 11. Delivery phases
 
-## 13. Legacy data import (nice-to-have)
+**Phase 0 — foundation:**
+- feed/repo layout, with `legacy/` moved aside;
+- SDK build in CI;
+- the init script and generator skeleton with validation, staging, swap, reload and the last-apply report;
+- rpcd plugin skeleton;
+- LuCI Overview and Settings pages;
+- the integration-test container.
 
-A one-shot CLI command, `yunapbx import-legacy --mysql-dsn …`. It maps legacy tables onto the new model:
+**Phase 1 — MVP:**
+- phones;
+- SIP trunks;
+- outgoing rules and emergency numbers;
+- DIDs and caller rules;
+- timeframes and time switches;
+- voicemail with SMTP;
+- feature codes for forward, DND, voicemail and pickup;
+- call history;
+- live status;
+- storage handling.
 
-- converts AM/PM times;
-- turns extension-number strings into Destinations;
-- converts `IVR_Action_Params` rows into typed JSON;
-- **forces a password reset** for all admins, because md5 hashes cannot be migrated safely.
+**Phase 2:**
+- IVR;
+- sounds and MOH upload;
+- ring groups;
+- conferences;
+- parking;
+- diagnostics page.
 
-Unmappable rows go to a report.
+**Phase 3:**
+- `yunapbx-dongle` (incl. SMS);
+- `yunapbx-recording`;
+- softphone QR;
+- the fail2ban-style ban;
+- submit packages to the OpenWrt telephony and LuCI feeds.
 
-## 14. Open decisions
+**Phase 1 is done when:**
+- on a fresh OpenWrt image with USB storage, everything is configured only through LuCI;
+- two phones call each other;
+- a SIP trunk carries inbound and outbound calls;
+- a DID routes to a phone during office hours and to voicemail outside them;
+- the voicemail email arrives;
+- the call shows in call history;
+- the integration suite covers all of it.
+
+---
+
+## 12. Open questions
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Language/stack | Go + SQLite + htmx (§2) |
-| 2 | Templates stamp vs. live-link | Live-link with per-field override |
-| 3 | Meaning of legacy outgoing rule target `GROUP` | Interpret as an ordered **trunk group** for failover |
-| 4 | Keep SIP MESSAGE support | Yes, behind a setting |
-| 5 | Agents as a separate extension kind, or "any phone user can log into queues" | Keep agents as a kind (hot-desking value), but let phones be queue members directly |
-| 6 | Asterisk realtime (DB-backed PJSIP via sorcery) vs. generated files | Generated files for v1: simpler, diffable, and no ODBC dependency on small boxes. Revisit if reload latency becomes a problem. |
-| 7 | Licence | GPLv2-or-later |
-| 8 | Project name | Keep "YunaPBX" or rebrand; it no longer needs to reference Starfish |
-
-## 15. Delivery phases
-
-**Phase 0 — skeleton (foundation):**
-- repo, CI, migrations;
-- auth (admin + user), CSRF, audit log;
-- settings;
-- the AMI client;
-- the generator pipeline with apply/diff/rollback (§2.2);
-- the Docker dev environment with Asterisk.
-
-**Phase 1 — a usable office PBX (MVP):**
-- phones, groups and templates;
-- SIP trunks;
-- outgoing rules, CID rules and emergency numbers;
-- incoming routes and rules;
-- timeframes;
-- voicemail (with email);
-- music on hold;
-- the call log;
-- status dashboard;
-- user portal: account, voicemail, call log, forwarding/DND;
-- backups (manual).
-
-**Phase 2 — call-centre and auto-attendant:**
-- IVR (all actions in §3.10);
-- sounds management;
-- queues and agents;
-- conferences;
-- pickup and monitor feature codes;
-- call recording;
-- scheduled backups.
-
-**Phase 3 — extras:**
-- dongle module;
-- the OpenWRT module;
-- legacy import;
-- API tokens and OpenAPI docs;
-- fraud alerting;
-- remote backup targets;
-- softphone QR provisioning.
-
-**Phase 1 is done** when a fresh install on a Raspberry Pi can be configured entirely from the UI, with:
-- two phones that call each other;
-- one SIP trunk carrying inbound and outbound calls;
-- a DID that routes to a phone, with an after-hours timeframe that sends calls to voicemail;
-- a voicemail email received and played from the user portal;
-- all of this verified by the integration test suite.
+| 1 | Call history store: `cdr_custom` CSV vs `cdr_sqlite3_custom` | CSV for v1. It needs no extra package, and ucode reads it easily. Revisit if filtering gets slow. |
+| 2 | Status via AMI or `asterisk -rx` | `asterisk -rx` in v1, and switch to AMI once a ucode socket module is confirmed on the targets |
+| 3 | Should the yunapbx init script own starting/reloading Asterisk, or only signal it? | Own it: it avoids boot-order races and half-applied configs |
+| 4 | Upstream into OpenWrt feeds, or stay a third-party feed | Third-party feed until Phase 2 is stable, then propose upstream |
+| 5 | Name | Keep "YunaPBX" (`luci-app-yunapbx`) |
 
 ---
 
 ## Appendix A — Legacy → new mapping
 
-| Legacy table(s) | New |
-|---|---|
-| `Admins` | `admin_users` |
-| `Extensions` + `Ext_*` | `extensions` + per-kind detail tables (§3.3) |
-| `Ext_SipPhones_Codecs/_Features`, `Ext_Agent_Features` | columns or ordered arrays on the phone/agent |
-| `Ext_SipPhones_Status`, `SipProvider_Status`, `Dongle_Status`, `Ext_Queue_Members_Status` | **dropped**; live from AMI |
-| `Groups`, `Extension_Groups` | `groups`, `group_members` |
-| `Templates`, `Template_*` | `templates` (+ arrays) |
-| `SipProviders`, `SipProvider_*` | `sip_trunks` |
-| `Dongles`, `Dongle_Rules` | `dongles` (module) |
-| `OutgoingRules`, `*_Rules` join tables | `outgoing_rules`, `rule_set_members` |
-| `OutgoingCIDRules` | `outgoing_cid_rules` |
-| `EmergencyNumbers` | `emergency_numbers` |
-| `IncomingRoutes`, `IncomingRules` | `incoming_routes`, `incoming_rules` |
-| `IVR_Menus`, `IVR_Options`, `IVR_Actions`, `IVR_Action_Params` | `ivr_menus`, `ivr_options`, `ivr_actions(params JSON)` |
-| `Ext_Queues`, `Ext_Queue_Members` | `queues`, `queue_members` |
-| `Ext_ConfCenter*` | `conference_centres`, `conference_rooms`, `conference_room_admins` |
-| `Ext_GroupPickup*`, `FC_DirectedPickup*`, `FC_CallMonitor*` | `pickup_groups`, `feature_acl` (unified admin/member ACL) |
-| `Timeframes`, `Timeframe_Intervals` | `timeframes`, `timeframe_intervals` (24 h) |
-| `Sound*` | `sound_folders`, `sound_entries`, `sound_files`, `sound_languages`, `sound_packs` |
-| `Moh_Groups`, `Moh_Files` | `moh_classes`, `moh_files` |
-| `RecordingRules*`, `RecordingLog` | `recording_rules`, `recording_rule_targets`, `recordings` |
-| `CDR`, `CEL` | Asterisk-managed `cdr`, `cel` |
-| `CallLog`, `CallLog_Details` | derived `call_log` (view or incremental table) |
-| `Codecs`, `DTMFModes`, `NATTypes`, `RingStrategies`, `Features` | enums in code |
-| `Settings` | typed `settings` |
-| `Backups` | `backups` |
-| `Version` | migration tool's own table |
+| Legacy | New | Notes |
+|---|---|---|
+| `Admins` | — | LuCI/root login |
+| `Extensions` + `Ext_SipPhones(+_Codecs,_Features)` | `config phone` | features become boolean options |
+| `Ext_Agent`, `Ext_AgentLogin` | — | v2 at earliest |
+| `Ext_Queues`, `Ext_Queue_Members` | `config ringgroup` | static members only |
+| `Ext_IVR`, `IVR_*` | `config ivr`, `ivr_action`, `ivr_option` | reduced action set |
+| `Ext_ConfCenter*` | `config conference` | one number per room |
+| `Ext_Virtual` | DID/forward destinations | an alias is a DID or a forward |
+| `Ext_Voicemail`, `FC_Voicemail` | feature codes `*97`/`*98` | |
+| `Ext_DialTone` (DISA) | — | dropped (toll-fraud risk) |
+| `Ext_GroupPickup*`, `FC_DirectedPickup*` | `pickup_group` lists + `*8` / `**` | |
+| `FC_CallMonitor*` | `can_spy` + `*69` | off by default |
+| `Groups`, `Templates*` | `phone_defaults` | stamp-on-create |
+| `SipProviders*` | `config trunk` | |
+| `Dongles*` | `config dongle` | module |
+| `OutgoingRules`, `*_Rules` | `config route` + `phone.route` list | |
+| `OutgoingCIDRules` | `phone.outbound_cid`, `config cid_map` | |
+| `EmergencyNumbers` | `config emergency` | |
+| `IncomingRules`, `IncomingRoutes` | `config caller_rule`, `config did` | |
+| `Timeframes`, `Timeframe_Intervals` | `config timeframe`, `config timeswitch` | 24 h syntax |
+| `Sound*` | files under `<storage>/sounds` | no DB model |
+| `Moh_*` | `config moh` + files | |
+| `RecordingRules*`, `RecordingLog` | `phone.record` + files | module |
+| `CDR`, `CEL`, `CallLog*` | CSV CDR + rpcd query | no CEL |
+| `*_Status` tables | live via rpcd | |
+| `Codecs`, `DTMFModes`, `NATTypes`, `RingStrategies`, `Features` | fixed value lists in LuCI | |
+| `Settings` | `settings`, `network`, `smtp`, `voicemail`, `features` sections | |
+| `Backups`, `Version` | OpenWrt backup / package version | |
