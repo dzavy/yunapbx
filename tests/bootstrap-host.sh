@@ -14,7 +14,9 @@ LIBUBOX_REV=${LIBUBOX_REV:-7dd127841e82eb1cfb61185da37dde7b9bd9ba6d}
 UCI_REV=${UCI_REV:-66127cd76c5d0bd46d5a90302cc6110f53a4e2f8}
 UCODE_REV=${UCODE_REV:-85922056ef7abeace3cca3ab28bc1ac2d88e31b1}
 
-INC="-I$PREFIX/include"
+# ucode builds with -Werror; newer glibc (C23) returns const pointers from
+# strchr() and friends, which this ucode revision assigns to char *.
+INC="-I$PREFIX/include -Wno-discarded-qualifiers"
 LNK="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib"
 
 fetch() { # name url rev
