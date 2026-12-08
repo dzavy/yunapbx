@@ -121,6 +121,12 @@ function setup_storage(o, model, warnings) {
 	return changed;
 }
 
+// The validated model of the committed configuration (null if invalid).
+export function model(opts) {
+	let v = validate(load(opts_with_defaults(opts)));
+	return length(v.errors) ? null : v.model;
+};
+
 // Validate only. Returns { errors, warnings }.
 export function check(opts) {
 	let o = opts_with_defaults(opts);

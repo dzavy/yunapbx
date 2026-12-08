@@ -1,0 +1,2 @@
+PJSIP/201-00000001!ph-alice!0601234567!7!Up!Dial!PJSIP/420601234567@trunk-prov,,b(yuna-predial^s^1(420222333301,))!201!!!3!42!1234-abcd!1700000000.1
+PJSIP/trunk-prov-00000002!route-national-dial!s!1!Up!AppDial!(Outgoing Line)!420601234567!!!3!40!1234-abcd!1700000000.2

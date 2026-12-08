@@ -10,6 +10,8 @@ import { cursor } from 'uci';
 import * as gen from 'yunapbx.apply';
 import * as asterisk from 'yunapbx.asterisk';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
+import * as live from 'yunapbx.live';
+import { history } from 'yunapbx.cdr';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -90,6 +92,34 @@ const methods = {
 	revert: {
 		call: function() {
 			return gen.revert();
+		}
+	},
+
+	// Registrations, contacts, active channels, forward/DND state.
+	live_status: {
+		call: function() {
+			let bin = gen.DEFAULTS.asterisk;
+			let m = gen.model();
+			if (!m)
+				return { error: 'The configuration is invalid; apply it first' };
+			if (!asterisk.running(bin))
+				return { running: false };
+			return { running: true, ...live.status(bin, m) };
+		}
+	},
+
+	clear_feature: {
+		args: { number: 'number', key: 'key' },
+		call: function(req) {
+			return live.clear_feature(gen.DEFAULTS.asterisk, req.args?.number, req.args?.key);
+		}
+	},
+
+	call_history: {
+		args: { limit: 100, offset: 0, search: 'search', direction: 'direction' },
+		call: function(req) {
+			let a = req.args ?? {};
+			return history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
 		}
 	},
 

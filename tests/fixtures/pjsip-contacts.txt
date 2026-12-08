@@ -1,0 +1,9 @@
+
+  Contact:  <Aor/ContactUri..............................> <Hash....> <Status> <RTT(ms)..>
+==========================================================================================
+
+  Contact:  201/sip:201@192.168.1.50:5062;ob              1a2b3c4d5e Avail         12.345
+  Contact:  trunk-backup/sip:198.51.100.10:5080            e25ecd8413 NonQual         nan
+  Contact:  trunk-prov/sip:127.0.0.1                       6451610a7d Unavail         nan
+
+Objects found: 3
