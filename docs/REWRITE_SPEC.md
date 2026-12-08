@@ -65,9 +65,9 @@ feed/
       yunapbx.init            → /etc/init.d/yunapbx
       yunapbx.uci-defaults    → /etc/uci-defaults/90-yunapbx (first-boot setup)
     src/
-      generator/*.uc          → /usr/share/yunapbx/generator/
-      templates/*.ut          → /usr/share/yunapbx/templates/   (ucode template mode)
-      rpcd/yunapbx.uc         → /usr/share/rpcd/ucode/yunapbx.uc
+      sbin/yunapbx-gen        → /usr/sbin/yunapbx-gen            (CLI: check/render/apply/revert/report)
+      ucode/yunapbx/*.uc      → /usr/share/ucode/yunapbx/        (validate, render, apply, asterisk, util)
+      rpcd/yunapbx.uc         → /usr/share/rpcd/ucode/yunapbx
   luci-app-yunapbx/
     Makefile                  (include ../../luci.mk)
     htdocs/luci-static/resources/view/yunapbx/*.js
@@ -75,7 +75,7 @@ feed/
     root/usr/share/rpcd/acl.d/luci-app-yunapbx.json
     po/
 tests/
-  fixtures/*.uci   golden/*.conf   integration/
+  run.sh  bootstrap-host.sh  unit/  golden/<case>/{config,expected}/  errors/<case>/  integration/
 legacy/            ← the current PHP code, moved here, read-only reference
 ```
 
@@ -96,16 +96,18 @@ LuCI view (JS) ──uci set/commit──▶ /etc/config/yunapbx
                                   voicemail list, secret generation, test call
 ```
 
-**Generated files:**
+**Generated files** (the generator is written directly in ucode, not as `.ut` templates, so output stays exact for golden tests):
 
 - They go to **`/var/etc/yunapbx/`**, which is tmpfs. This avoids flash wear, and the files are regenerated at boot.
-- The yunapbx init script must run **before** Asterisk starts. Set the procd `START` ordering accordingly, or have the yunapbx init script call `/etc/init.d/asterisk start|reload` itself.
+- The yunapbx init script must run **before** Asterisk starts. It uses `START=45`; the `asterisk` package uses `START=99`.
 - First-boot setup adds `#include /var/etc/yunapbx/<file>.conf` stubs to the Asterisk config files it manages, backing up the originals once.
-- The installer also enables the asterisk service. Verify how the current `asterisk` package does this (it may be an `enabled` option in `/etc/config/asterisk`).
+- The installer also enables the asterisk service by setting `asterisk.general.enabled=1`; the `asterisk` package refuses to start without it.
 
 | Generated file | Contents |
 |---|---|
 | `pjsip.conf` | transport(s), phone endpoints/auths/aors, trunk registrations/endpoints/identify |
+| `rtp.conf` | RTP port range |
+| `manager.conf` | AMI: disabled until needed; bound to localhost when enabled |
 | `extensions.conf` | full dialplan (§5) |
 | `voicemail.conf` | mailboxes, email settings |
 | `musiconhold.conf` | MOH classes |
@@ -732,7 +734,7 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 |---|---|---|
 | 1 | Call history store: `cdr_custom` CSV vs `cdr_sqlite3_custom` | CSV for v1. It needs no extra package, and ucode reads it easily. Revisit if filtering gets slow. |
 | 2 | Status via AMI or `asterisk -rx` | `asterisk -rx` in v1, and switch to AMI once a ucode socket module is confirmed on the targets |
-| 3 | Should the yunapbx init script own starting/reloading Asterisk, or only signal it? | Own it: it avoids boot-order races and half-applied configs |
+| 3 | Should the yunapbx init script own starting/reloading Asterisk, or only signal it? | **Decided (Phase 0):** it only reloads a running Asterisk. Boot order is handled by `START=45` vs Asterisk's `START=99`. |
 | 4 | Upstream into OpenWrt feeds, or stay a third-party feed | Third-party feed until Phase 2 is stable, then propose upstream |
 | 5 | Name | Keep "YunaPBX" (`luci-app-yunapbx`) |
 

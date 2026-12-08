@@ -1,0 +1,27 @@
+# Integration test: YunaPBX backend + real Asterisk on an OpenWrt rootfs.
+# Build from the repository root:
+#   docker build -f tests/integration/Dockerfile -t yunapbx-it .
+#   docker run --rm yunapbx-it
+ARG OPENWRT_IMAGE=openwrt/rootfs:x86-64-openwrt-25.12
+FROM ${OPENWRT_IMAGE}
+
+# OpenWrt 25.12+ uses apk, older releases opkg.
+RUN mkdir -p /var/lock /var/run && \
+    PKGS="asterisk asterisk-pjsip asterisk-res-rtp-asterisk ucode ucode-mod-uci ucode-mod-fs" && \
+    if command -v apk >/dev/null 2>&1; then \
+        apk update && apk add $PKGS; \
+    else \
+        opkg update && opkg install $PKGS; \
+    fi
+
+# Same layout as feed/yunapbx/Makefile installs.
+COPY feed/yunapbx/files/yunapbx.config        /etc/config/yunapbx
+COPY feed/yunapbx/files/yunapbx.init          /etc/init.d/yunapbx
+COPY feed/yunapbx/files/yunapbx.uci-defaults  /etc/uci-defaults/90-yunapbx
+COPY feed/yunapbx/src/sbin/yunapbx-gen        /usr/sbin/yunapbx-gen
+COPY feed/yunapbx/src/ucode/yunapbx/          /usr/share/ucode/yunapbx/
+COPY tests/integration/run-in-container.sh    /usr/local/bin/run-tests
+
+RUN chmod 0755 /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests
+
+CMD ["/bin/sh", "/usr/local/bin/run-tests"]

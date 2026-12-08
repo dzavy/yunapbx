@@ -1,0 +1,20 @@
+# Every option below must be rejected. Several are injection attempts.
+
+config settings 'settings'
+	option country_code '44x'
+	option timezone 'Europe/London;reboot'
+	option storage '/mnt/../etc'
+	option sip_message 'yes'
+
+config network 'network'
+	option sip_port '70000'
+	option external_address 'evil.example.com;x'
+	list local_net '192.168.1.0/24'
+	list local_net '10.0.0.0/33'
+
+config smtp 'smtp'
+	option from 'not-an-email'
+	option password 'has space'
+
+config voicemail 'voicemail'
+	option email_subject 'New message [urgent]'

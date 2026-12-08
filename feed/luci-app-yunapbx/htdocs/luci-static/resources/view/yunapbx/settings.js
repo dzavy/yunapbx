@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+'use strict';
+'require view';
+'require form';
+'require yunapbx.common as common';
+
+// Client-side checks mirror the server-side ones in yunapbx/validate.uc,
+// which remain authoritative.
+function regexValidator(re, msg) {
+	return function(section_id, value) {
+		if (value == null || value === '')
+			return true;
+		return re.test(value) ? true : msg;
+	};
+}
+
+return view.extend({
+	load: function() {
+		return common.callLastApply();
+	},
+
+	render: function(report) {
+		var m, s, o;
+
+		m = new form.Map('yunapbx', _('PBX Settings'),
+			_('Global settings for the YunaPBX telephone system. Changes take effect when you click "Save & Apply".'));
+
+		// --- General ---------------------------------------------------
+		s = m.section(form.NamedSection, 'settings', 'settings', _('General'));
+		s.addremove = false;
+
+		o = s.option(form.Value, 'country_code', _('Country code'),
+			_('Your country calling code without prefix, e.g. 44 for the UK. Used to normalise caller IDs.'));
+		o.datatype = 'and(uinteger,maxlength(3))';
+		o.placeholder = '44';
+
+		o = s.option(form.Value, 'intl_prefix', _('International prefix'));
+		o.datatype = 'and(uinteger,maxlength(6))';
+		o.placeholder = '00';
+
+		o = s.option(form.Value, 'natl_prefix', _('National prefix'));
+		o.datatype = 'and(uinteger,maxlength(6))';
+		o.placeholder = '0';
+
+		o = s.option(form.Value, 'timezone', _('Timezone'),
+			_('IANA timezone used for time-based routing, e.g. Europe/London. Leave empty to use the system timezone.'));
+		o.validate = regexValidator(/^[A-Za-z]+(\/[A-Za-z0-9_+-]+){0,2}$/, _('Expecting an IANA timezone name'));
+
+		o = s.option(form.Value, 'sound_language', _('Sound language'));
+		o.validate = regexValidator(/^[a-z]{2}(_[A-Za-z]{2})?$/, _('Expecting a language code like "en"'));
+		o.placeholder = 'en';
+
+		o = s.option(form.Value, 'storage', _('Storage directory'),
+			_('Persistent directory (e.g. on a USB drive) for voicemail, recordings, sounds and call history. Without it these are kept in RAM and lost on reboot.'));
+		o.validate = regexValidator(/^\/[A-Za-z0-9._\/-]*$/, _('Expecting an absolute path'));
+		o.placeholder = '/mnt/usb/yunapbx';
+
+		o = s.option(form.Value, 'ext_min_len', _('Minimum extension length'));
+		o.datatype = 'range(2,6)';
+		o.placeholder = '3';
+
+		o = s.option(form.Value, 'ext_max_len', _('Maximum extension length'));
+		o.datatype = 'range(2,6)';
+		o.placeholder = '4';
+
+		o = s.option(form.Flag, 'sip_message', _('SIP instant messages'),
+			_('Allow phones to send text messages (SIP MESSAGE) to each other.'));
+		o.default = '1';
+
+		// --- Network ---------------------------------------------------
+		s = m.section(form.NamedSection, 'network', 'network', _('Network'));
+		s.addremove = false;
+
+		o = s.option(form.Value, 'sip_port', _('SIP port (UDP)'));
+		o.datatype = 'port';
+		o.placeholder = '5060';
+
+		o = s.option(form.Value, 'rtp_start', _('RTP port range start'));
+		o.datatype = 'range(1024,65535)';
+		o.placeholder = '10000';
+
+		o = s.option(form.Value, 'rtp_end', _('RTP port range end'));
+		o.datatype = 'range(1024,65535)';
+		o.placeholder = '10200';
+
+		o = s.option(form.Value, 'external_address', _('External address'),
+			_('Public IP address or hostname of this router, needed when phones or SIP providers are outside your network. Leave empty if all phones are on the LAN.'));
+		o.datatype = 'host';
+
+		o = s.option(form.DynamicList, 'local_net', _('Local networks'),
+			_('Networks that reach the PBX without NAT.'));
+		o.datatype = 'cidr';
+
+		// --- E-mail ----------------------------------------------------
+		s = m.section(form.NamedSection, 'smtp', 'smtp', _('E-mail (SMTP)'),
+			_('Used to send voicemail notifications.'));
+		s.addremove = false;
+
+		o = s.option(form.Value, 'host', _('SMTP server'));
+		o.datatype = 'host';
+
+		o = s.option(form.Value, 'port', _('SMTP port'));
+		o.datatype = 'port';
+		o.placeholder = '587';
+
+		o = s.option(form.Flag, 'tls', _('Use TLS'));
+		o.default = '1';
+
+		o = s.option(form.Value, 'user', _('Username'));
+		o.validate = regexValidator(/^[A-Za-z0-9._@+-]{1,64}$/, _('Invalid username'));
+
+		o = s.option(form.Value, 'password', _('Password'));
+		o.password = true;
+		o.validate = regexValidator(/^[!#-&(-~]{1,128}$/, _('Printable characters only, no quotes or spaces'));
+
+		o = s.option(form.Value, 'from', _('Sender address'));
+		o.validate = regexValidator(/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$/, _('Expecting an e-mail address'));
+
+		return m.render().then(function(node) {
+			return E('div', {}, [ common.renderApplyBanner(report), node ]);
+		});
+	}
+});

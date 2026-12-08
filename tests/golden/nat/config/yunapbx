@@ -1,0 +1,13 @@
+# NAT setup: custom ports, external address, two local networks,
+# sections in a different order, and only a few options set.
+
+config network 'network'
+	option sip_port '5070'
+	option rtp_start '16000'
+	option rtp_end '16100'
+	option external_address 'pbx.example.com'
+	list local_net '192.168.1.0/24'
+	list local_net '10.8.0.0/16'
+
+config settings 'settings'
+	option country_code '44'

@@ -1,0 +1,34 @@
+{
+	"admin/services/yunapbx": {
+		"title": "PBX",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-yunapbx-ro" ],
+			"uci": { "yunapbx": true }
+		}
+	},
+
+	"admin/services/yunapbx/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/overview"
+		}
+	},
+
+	"admin/services/yunapbx/settings": {
+		"title": "Settings",
+		"order": 90,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/settings"
+		},
+		"depends": {
+			"acl": [ "luci-app-yunapbx" ]
+		}
+	}
+}

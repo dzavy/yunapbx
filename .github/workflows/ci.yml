@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax
+        run: |
+          for f in feed/yunapbx/files/yunapbx.init feed/yunapbx/files/yunapbx.uci-defaults \
+                   tests/*.sh tests/integration/*.sh; do
+            sh -n "$f" && echo "ok $f"
+          done
+      - name: LuCI JavaScript syntax
+        run: |
+          for f in $(find feed/luci-app-yunapbx -name '*.js'); do
+            node -e "new Function(require('fs').readFileSync(process.argv[1], 'utf8'))" "$f" && echo "ok $f"
+          done
+      - name: JSON syntax
+        run: |
+          for f in $(find feed -name '*.json'); do
+            python3 -m json.tool "$f" > /dev/null && echo "ok $f"
+          done
+
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake libjson-c-dev
+      - name: Cache ucode toolchain
+        uses: actions/cache@v4
+        with:
+          path: .host
+          key: host-${{ runner.os }}-${{ hashFiles('tests/bootstrap-host.sh') }}
+      - name: Build ucode, libuci, libubox
+        run: '[ -x .host/bin/ucode ] || tests/bootstrap-host.sh .host'
+      - name: Run tests
+        run: tests/run.sh
+
+  integration:
+    runs-on: ubuntu-latest
+    needs: host-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - openwrt/rootfs:x86-64-openwrt-25.12
+          - openwrt/rootfs:x86-64-openwrt-24.10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build test image
+        run: docker build -f tests/integration/Dockerfile --build-arg OPENWRT_IMAGE=${{ matrix.image }} -t yunapbx-it .
+      - name: Run integration tests
+        run: docker run --rm yunapbx-it
+
+  sdk-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build packages with the OpenWrt SDK
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: x86_64-openwrt-25.12
+          FEEDNAME: yunapbx
+          FEED_DIR: ${{ github.workspace }}/feed
+          PACKAGES: yunapbx luci-app-yunapbx
+          NO_REFRESH_CHECK: true
+          V: s
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: bin/packages/*/yunapbx/

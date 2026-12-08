@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# First-boot / install setup for YunaPBX. Runs once from /etc/uci-defaults.
+
+MANAGED="pjsip.conf extensions.conf rtp.conf manager.conf"
+ASTDIR=/etc/asterisk
+LIVE=/var/etc/yunapbx
+
+# Convert a dotted netmask (255.255.255.0) to a prefix length (24).
+mask2prefix() {
+	local bits=0 octet
+	for octet in $(echo "$1" | tr '.' ' '); do
+		case "$octet" in
+			255) bits=$((bits + 8)) ;;
+			254) bits=$((bits + 7)) ;;
+			252) bits=$((bits + 6)) ;;
+			248) bits=$((bits + 5)) ;;
+			240) bits=$((bits + 4)) ;;
+			224) bits=$((bits + 3)) ;;
+			192) bits=$((bits + 2)) ;;
+			128) bits=$((bits + 1)) ;;
+		esac
+	done
+	echo "$bits"
+}
+
+# 1. Default local_net from the bind interface (usually lan), if not set.
+#    Asterisk masks the address itself, so 192.168.1.1/24 is fine.
+if [ -z "$(uci -q get yunapbx.network.local_net)" ]; then
+	iface=$(uci -q get yunapbx.network.bind_interface)
+	iface=${iface:-lan}
+	ipaddr=$(uci -q get "network.$iface.ipaddr" | awk '{ print $1 }')
+	netmask=$(uci -q get "network.$iface.netmask")
+	case "$ipaddr" in
+		*/*) net="$ipaddr" ;;
+		"") net="" ;;
+		*) [ -n "$netmask" ] && net="$ipaddr/$(mask2prefix "$netmask")" ;;
+	esac
+	if [ -n "$net" ]; then
+		uci -q add_list yunapbx.network.local_net="$net"
+		uci -q commit yunapbx
+	fi
+fi
+
+# 2. Replace the Asterisk config files YunaPBX manages with include stubs.
+#    The original is kept once as <file>.yunapbx-orig.
+for f in $MANAGED; do
+	conf="$ASTDIR/$f"
+	if [ -f "$conf" ] && grep -q '^; Managed by YunaPBX' "$conf"; then
+		continue
+	fi
+	[ -f "$conf" ] && [ ! -e "$conf.yunapbx-orig" ] && mv "$conf" "$conf.yunapbx-orig"
+	cat > "$conf" <<STUB
+; Managed by YunaPBX. Configure via LuCI (Services -> PBX) or /etc/config/yunapbx.
+; The generated configuration is in $LIVE/$f
+; The original file was saved as $f.yunapbx-orig
+#tryinclude "$LIVE/$f"
+STUB
+done
+
+# 3. The asterisk package refuses to start unless enabled in its UCI config.
+if [ -f /etc/config/asterisk ] && [ "$(uci -q get asterisk.general.enabled)" != "1" ]; then
+	uci -q set asterisk.general.enabled=1
+	uci -q commit asterisk
+fi
+
+# 4. Generate now, so the files exist before Asterisk starts.
+/etc/init.d/yunapbx enable
+/usr/sbin/yunapbx-gen apply >/dev/null 2>&1
+
+exit 0

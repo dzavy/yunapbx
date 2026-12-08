@@ -1,0 +1,10 @@
+network.external_address
+network.local_net
+network.sip_port
+settings.country_code
+settings.sip_message
+settings.storage
+settings.timezone
+smtp.from
+smtp.password
+voicemail.email_subject

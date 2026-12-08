@@ -1,0 +1,10 @@
+# Values are individually valid but inconsistent with each other.
+
+config settings 'settings'
+	option ext_min_len '5'
+	option ext_max_len '3'
+
+config network 'network'
+	option sip_port '5060'
+	option rtp_start '20000'
+	option rtp_end '10000'
