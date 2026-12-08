@@ -46,8 +46,9 @@ define Package/yunapbx/install
 	$(INSTALL_BIN) ./files/yunapbx.init $(1)/etc/init.d/yunapbx
 	$(INSTALL_BIN) ./files/yunapbx.uci-defaults $(1)/etc/uci-defaults/90-yunapbx
 
-	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/share/yunapbx
 	$(INSTALL_BIN) ./src/sbin/yunapbx-gen $(1)/usr/sbin/yunapbx-gen
+	$(INSTALL_DATA) ./src/yunapbx-gen.uc $(1)/usr/share/yunapbx/yunapbx-gen.uc
 
 	$(INSTALL_DIR) $(1)/usr/share/ucode/yunapbx
 	$(INSTALL_DATA) ./src/ucode/yunapbx/*.uc $(1)/usr/share/ucode/yunapbx/

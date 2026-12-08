@@ -91,7 +91,6 @@ const check = {
 	prefix:    re_check(/^[0-9]{1,6}$/, 'must be 1 to 6 digits'),
 	timezone:  re_check(regexp('^[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}$'), 'must be an IANA timezone name, e.g. Europe/London'),
 	language:  re_check(/^[a-z]{2}(_[A-Za-z]{2})?$/, 'must be a language code, e.g. en or en_GB'),
-	ifname:    re_check(/^[A-Za-z0-9_]{1,15}$/, 'must be an OpenWrt interface name'),
 	username:  re_check(/^[A-Za-z0-9._@+-]{1,64}$/, 'may only contain letters, digits and . _ @ + -'),
 	email:     re_check(/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$/, 'must be an e-mail address'),
 	// SMTP password is only ever written to a mail helper config, never into
@@ -126,17 +125,17 @@ export const SCHEMA = {
 			sip_message:    { check: check.bool, type: 'bool', default: '1' },
 		},
 	},
-	network: {
+	// PBX-specific network settings only. Interfaces, local networks and
+	// firewall rules come from the router's own configuration (netinfo.uc).
+	sip: {
 		singleton: true,
 		options: {
 			sip_port:         { check: check.port, type: 'int', default: '5060' },
 			sip_tls_port:     { check: check.port, type: 'int' },
 			rtp_start:        { check: check.rtp_port, type: 'int', default: '10000' },
 			rtp_end:          { check: check.rtp_port, type: 'int', default: '10200' },
+			// Only needed when the router itself is behind another NAT.
 			external_address: { check: check.host },
-			local_net:        { check: check.cidr, list: true },
-			bind_interface:   { check: check.ifname, default: 'lan' },
-			open_wan:         { check: check.bool, type: 'bool', default: '0' },
 		},
 	},
 	smtp: {
@@ -183,15 +182,15 @@ function default_section(stype) {
 
 // Cross-field checks that a per-option check cannot express.
 function cross_checks(model, err) {
-	let n = model.network;
+	let n = model.sip;
 	if (n.rtp_start >= n.rtp_end)
-		err('network', 'rtp_end', 'must be greater than rtp_start');
+		err('sip', 'rtp_end', 'must be greater than rtp_start');
 	else if (n.rtp_end - n.rtp_start > 20000)
-		err('network', 'rtp_end', 'RTP range must not exceed 20000 ports');
+		err('sip', 'rtp_end', 'RTP range must not exceed 20000 ports');
 	if (n.sip_port >= n.rtp_start && n.sip_port <= n.rtp_end)
-		err('network', 'sip_port', 'must not be inside the RTP port range');
+		err('sip', 'sip_port', 'must not be inside the RTP port range');
 	if (n.sip_tls_port != null && n.sip_tls_port == n.sip_port)
-		err('network', 'sip_tls_port', 'must differ from sip_port');
+		err('sip', 'sip_tls_port', 'must differ from sip_port');
 
 	let s = model.settings;
 	if (s.ext_min_len > s.ext_max_len)

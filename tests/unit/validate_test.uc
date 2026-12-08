@@ -43,26 +43,25 @@ let r;
 // --- defaults -------------------------------------------------------------
 r = validate(null);
 ok(length(r.errors) == 0, 'empty config validates');
-ok(r.model.network.sip_port === 5060, 'default sip_port is int 5060');
+ok(r.model.sip.sip_port === 5060, 'default sip_port is int 5060');
 ok(r.model.settings.sip_message === true, 'default sip_message is true');
-ok(type(r.model.network.local_net) == 'array' && length(r.model.network.local_net) == 0, 'default local_net is empty list');
-ok(r.model.network.external_address == null, 'unset external_address is null');
+ok(r.model.sip.external_address == null, 'unset external_address is null');
 
 // --- conversion -----------------------------------------------------------
 r = validate(cfg(
-	sec('network', 'network', { sip_port: '5070', open_wan: '1', local_net: [ '192.168.1.0/24', '' ] }),
+	sec('sip', 'sip', { sip_port: '5070' }),
+	sec('voicemail', 'voicemail', { attach: '1' }, 2),
 	sec('settings', 'settings', { intl_prefix: '', sip_message: '0' }, 1)
 ));
 ok(length(r.errors) == 0, 'valid values accepted');
-ok(r.model.network.sip_port === 5070, 'sip_port converted to int');
-ok(r.model.network.open_wan === true, "bool '1' converted to true");
+ok(r.model.sip.sip_port === 5070, 'sip_port converted to int');
+ok(r.model.voicemail.attach === true, "bool '1' converted to true");
 ok(r.model.settings.sip_message === false, "bool '0' converted to false");
 ok(r.model.settings.intl_prefix == '00', 'empty string falls back to default');
-ok(length(r.model.network.local_net) == 1, 'empty list items are dropped');
 
 // --- control characters / injection ---------------------------------------
-r = validate(cfg(sec('network', 'network', { external_address: 'pbx.example.com\n[evil]\nexten => _X.,1,System(reboot)' })));
-ok(has(r.errors, 'network', 'external_address'), 'newline injection rejected');
+r = validate(cfg(sec('sip', 'sip', { external_address: 'pbx.example.com\n[evil]\nexten => _X.,1,System(reboot)' })));
+ok(has(r.errors, 'sip', 'external_address'), 'newline injection rejected');
 
 r = validate(cfg(sec('smtp', 'smtp', { user: 'user\tname' })));
 ok(has(r.errors, 'smtp', 'user'), 'tab character rejected');
@@ -74,14 +73,17 @@ r = validate(cfg(sec('voicemail', 'voicemail', { email_subject: 'New voicemail f
 ok(length(r.errors) == 0, 'placeholders allowed in free text');
 
 // --- addresses --------------------------------------------------------------
-r = validate(cfg(sec('network', 'network', { external_address: '203.0.113.5', local_net: [ 'fd00::/64', '10.0.0.0/8' ] })));
-ok(length(r.errors) == 0, 'IPv4 address and IPv6/IPv4 CIDRs accepted');
+r = validate(cfg(sec('sip', 'sip', { external_address: '203.0.113.5' })));
+ok(length(r.errors) == 0, 'IPv4 address accepted');
 
-r = validate(cfg(sec('network', 'network', { local_net: [ '300.1.1.1/24' ] })));
-ok(has(r.errors, 'network', 'local_net'), 'IPv4 octet > 255 rejected');
+r = validate(cfg(sec('sip', 'sip', { external_address: '2001:db8::1' })));
+ok(length(r.errors) == 0, 'IPv6 address accepted');
 
-r = validate(cfg(sec('network', 'network', { external_address: '-bad-.example.com' })));
-ok(has(r.errors, 'network', 'external_address'), 'invalid hostname rejected');
+r = validate(cfg(sec('sip', 'sip', { external_address: '-bad-.example.com' })));
+ok(has(r.errors, 'sip', 'external_address'), 'invalid hostname rejected');
+
+r = validate(cfg(sec('sip', 'sip', { sip_port: [ '5060', '5061' ] })));
+ok(has(r.errors, 'sip', 'sip_port'), 'list given for single-value option rejected');
 
 // --- unknown things are warnings, not errors -------------------------------
 r = validate(cfg(

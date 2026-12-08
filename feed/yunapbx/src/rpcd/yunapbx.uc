@@ -9,6 +9,7 @@ import * as fs from 'fs';
 import { cursor } from 'uci';
 import * as gen from 'yunapbx.apply';
 import * as asterisk from 'yunapbx.asterisk';
+import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -57,6 +58,8 @@ const methods = {
 			return {
 				asterisk: asterisk.status(gen.DEFAULTS.asterisk),
 				storage: storage_status(),
+				// Detected from Network -> Interfaces / Firewall.
+				network: gather_netinfo(),
 			};
 		}
 	},

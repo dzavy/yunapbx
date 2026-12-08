@@ -2,7 +2,7 @@
 
 A small-office PBX for OpenWrt: configure Asterisk entirely from LuCI.
 
-> **Status: early development (Phase 0).** Settings, network and the
+> **Status: early development (Phase 0).** Settings, SIP ports and the
 > generate/apply/rollback pipeline exist. Phones, trunks and routing come in
 > Phase 1. See [the specification](docs/REWRITE_SPEC.md).
 
@@ -13,6 +13,9 @@ A small-office PBX for OpenWrt: configure Asterisk entirely from LuCI.
   `/var/etc/yunapbx/` (tmpfs), swaps them in and reloads only the affected
   Asterisk modules. If validation or a reload fails, the previous configuration
   stays active and the error is shown in LuCI.
+* Router networking is not configured here: local networks are read from
+  Network → Interfaces and the firewall zones, and opening SIP/RTP ports to the
+  internet is done in Network → Firewall.
 * The Asterisk files it manages (`pjsip.conf`, `extensions.conf`, `rtp.conf`,
   `manager.conf`) are replaced with `#tryinclude` stubs on install. The originals
   are kept as `*.yunapbx-orig` and restored when the package is removed.
@@ -43,7 +46,8 @@ CI builds both packages with the OpenWrt SDK on every push.
 ## Testing
 
 Host tests need ucode with the `uci` and `fs` modules. The bootstrap script
-builds them (with libubox and libuci) into `.host/`:
+builds them (with libubox and libuci) into `.host/`, pinned to the versions in
+OpenWrt 24.10 so the tests catch syntax older routers reject:
 
 ```sh
 tests/bootstrap-host.sh

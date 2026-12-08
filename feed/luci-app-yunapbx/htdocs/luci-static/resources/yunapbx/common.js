@@ -8,6 +8,11 @@ var callLastApply = rpc.declare({
 	method: 'last_apply'
 });
 
+var callStatus = rpc.declare({
+	object: 'yunapbx',
+	method: 'status'
+});
+
 function issueText(e) {
 	var where = [ e.section, e.option ].filter(function(x) { return x != null; }).join('.');
 	return where ? '%s: %s'.format(where, e.message) : e.message;
@@ -15,6 +20,7 @@ function issueText(e) {
 
 return baseclass.extend({
 	callLastApply: callLastApply,
+	callStatus: callStatus,
 
 	formatTime: function(epoch) {
 		return epoch ? new Date(epoch * 1000).toLocaleString() : '-';

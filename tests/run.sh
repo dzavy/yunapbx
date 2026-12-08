@@ -12,8 +12,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 HOST=${YUNAPBX_HOST:-$ROOT/.host}
 UCODE=${UCODE:-$HOST/bin/ucode}
 UCODE_LIB=${UCODE_LIB:-$HOST/lib/ucode}
-GEN="$ROOT/feed/yunapbx/src/sbin/yunapbx-gen"
+GEN_UC="$ROOT/feed/yunapbx/src/yunapbx-gen.uc"
 FAKE_AST="$ROOT/tests/fake-asterisk.sh"
+export YUNAPBX_ROOT="$ROOT"
 UPDATE=0
 [ "${1:-}" = "--update" ] && UPDATE=1
 
@@ -24,6 +25,11 @@ fi
 
 uc() {
 	"$UCODE" -S -L "$ROOT/feed/yunapbx/src/ucode/*.uc" -L "$UCODE_LIB/*.so" "$@"
+}
+
+# Run yunapbx-gen the way /usr/sbin/yunapbx-gen does.
+gen() {
+	uc "$GEN_UC" -- "$@"
 }
 
 TMP=$(mktemp -d)
@@ -60,7 +66,7 @@ done
 for case in "$ROOT"/tests/golden/*/; do
 	name=$(basename "$case")
 	out="$TMP/golden-$name"
-	if ! uc "$GEN" render "$out" --config-dir "$case/config" > "$TMP/render.out" 2>&1; then
+	if ! gen render "$out" --config-dir "$case/config" --ifdump "$case/ifdump.json" > "$TMP/render.out" 2>&1; then
 		fail "golden/$name (render failed)"
 		sed 's/^/    /' "$TMP/render.out"
 		continue
@@ -79,7 +85,7 @@ done
 # --- 3. validation errors ----------------------------------------------------
 for case in "$ROOT"/tests/errors/*/; do
 	name=$(basename "$case")
-	uc "$GEN" check --config-dir "$case/config" > "$TMP/check.json" 2> "$TMP/check.err"
+	gen check --config-dir "$case/config" > "$TMP/check.json" 2> "$TMP/check.err"
 	rc=$?
 	error_keys < "$TMP/check.json" > "$TMP/keys.txt" 2>> "$TMP/check.err"
 	if [ "$rc" = 1 ] && diff -u "$case/expected.txt" "$TMP/keys.txt" > "$TMP/diff.out"; then
@@ -98,14 +104,20 @@ STATE="$A/state"
 export FAKE_AST_LOG="$A/asterisk.log"
 apply() { # cmd [extra args]
 	cmd=$1; shift
-	uc "$GEN" "$cmd" --config-dir "$A/config" --live "$LIVE" --state-dir "$STATE" --asterisk "$FAKE_AST" "$@" > "$A/result.json" 2> "$A/stderr"
+	gen "$cmd" --config-dir "$A/config" --live "$LIVE" --state-dir "$STATE" --asterisk "$FAKE_AST" \
+		--ifdump "$A/ifdump.json" "$@" > "$A/result.json" 2> "$A/stderr"
 }
 check_status() { # test-name expected-status
 	got=$(json_field "$A/result.json" status 2>/dev/null)
 	if [ "$got" = "$2" ]; then pass "apply/$1"; else fail "apply/$1 (status '$got', expected '$2')"; sed 's/^/    /' "$A/result.json" "$A/stderr"; fi
 }
 
-cp "$ROOT/tests/golden/minimal/config/yunapbx" "$A/config/yunapbx"
+# use_case NAME: take config + interface dump from a golden case.
+use_case() {
+	cp "$ROOT/tests/golden/$1/config/"* "$A/config/"
+	cp "$ROOT/tests/golden/$1/ifdump.json" "$A/ifdump.json"
+}
+use_case minimal
 
 # 4a. first apply with Asterisk down: files activated, warning, no reload.
 export FAKE_AST_DOWN=1
@@ -122,7 +134,7 @@ check_status unchanged unchanged
 if ! grep -q reload "$FAKE_AST_LOG"; then pass "apply/unchanged-no-reload"; else fail "apply/unchanged-no-reload"; fi
 
 # 4c. change network settings: only affected modules reloaded.
-cp "$ROOT/tests/golden/nat/config/yunapbx" "$A/config/yunapbx"
+use_case nat
 : > "$FAKE_AST_LOG"
 apply apply
 check_status changed ok
@@ -142,7 +154,7 @@ check_status invalid-rejected error
 if diff -r "$A/live-before" "$LIVE" > /dev/null; then pass "apply/invalid-leaves-live-untouched"; else fail "apply/invalid-leaves-live-untouched"; fi
 
 # 4e. reload failure: rolled back to the previous files.
-cp "$ROOT/tests/golden/minimal/config/yunapbx" "$A/config/yunapbx"
+use_case minimal
 export FAKE_AST_FAIL=res_pjsip
 apply apply
 unset FAKE_AST_FAIL
@@ -157,7 +169,7 @@ check_status revert ok
 if diff -r "$A/live-before" "$LIVE" > /dev/null; then pass "apply/revert-restores-previous"; else fail "apply/revert-restores-previous"; fi
 
 # 4g. --no-reload never touches Asterisk.
-cp "$ROOT/tests/golden/minimal/config/yunapbx" "$A/config/yunapbx"
+use_case minimal
 : > "$FAKE_AST_LOG"
 apply apply --no-reload
 check_status no-reload ok

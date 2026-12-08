@@ -16,7 +16,9 @@ else
 fi
 [ -f /var/etc/yunapbx/pjsip.conf ] && pass "config generated at install" || fail "config generated at install" "$(yunapbx-gen report)"
 
-# 2. Start Asterisk with the generated configuration.
+# 2. Start Asterisk with the generated configuration. (On a router the
+#    asterisk init script creates these directories; there is no procd here.)
+mkdir -p /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk
 asterisk
 i=0
 until rx 'core waitfullybooted' | grep -q 'fully booted'; do
@@ -39,8 +41,8 @@ out=$(rx 'rtp show settings')
 echo "$out" | grep -q '10000' && pass "rtp range applied" || fail "rtp range applied" "$out"
 
 # 3. Change settings through UCI and apply: Asterisk picks them up.
-uci set yunapbx.network.rtp_start=12000
-uci set yunapbx.network.rtp_end=12100
+uci set yunapbx.sip.rtp_start=12000
+uci set yunapbx.sip.rtp_end=12100
 uci commit yunapbx
 yunapbx-gen apply > /tmp/apply.json
 st=$?
@@ -53,7 +55,7 @@ fi
 
 # 4. Invalid change is rejected and Asterisk keeps the previous config.
 cp /var/etc/yunapbx/pjsip.conf /tmp/pjsip.before
-uci set yunapbx.network.external_address='bad;host'
+uci set yunapbx.sip.external_address='bad;host'
 uci commit yunapbx
 if ! yunapbx-gen apply > /tmp/apply.json && cmp -s /tmp/pjsip.before /var/etc/yunapbx/pjsip.conf; then
 	pass "invalid config rejected, live config untouched"
@@ -61,7 +63,7 @@ else
 	fail "invalid config rejected, live config untouched" "$(cat /tmp/apply.json)"
 fi
 uci revert yunapbx 2>/dev/null
-uci set yunapbx.network.external_address=''
+uci set yunapbx.sip.external_address=''
 uci commit yunapbx
 
 # 5. Revert restores the previous generated set.

@@ -65,8 +65,9 @@ feed/
       yunapbx.init            → /etc/init.d/yunapbx
       yunapbx.uci-defaults    → /etc/uci-defaults/90-yunapbx (first-boot setup)
     src/
-      sbin/yunapbx-gen        → /usr/sbin/yunapbx-gen            (CLI: check/render/apply/revert/report)
-      ucode/yunapbx/*.uc      → /usr/share/ucode/yunapbx/        (validate, render, apply, asterisk, util)
+      sbin/yunapbx-gen        → /usr/sbin/yunapbx-gen            (sh wrapper, see below)
+      yunapbx-gen.uc          → /usr/share/yunapbx/yunapbx-gen.uc (CLI: check/render/apply/revert/report)
+      ucode/yunapbx/*.uc      → /usr/share/ucode/yunapbx/        (validate, render, apply, netinfo, asterisk, util)
       rpcd/yunapbx.uc         → /usr/share/rpcd/ucode/yunapbx
   luci-app-yunapbx/
     Makefile                  (include ../../luci.mk)
@@ -78,6 +79,11 @@ tests/
   run.sh  bootstrap-host.sh  unit/  golden/<case>/{config,expected}/  errors/<case>/  integration/
 legacy/            ← the current PHP code, moved here, read-only reference
 ```
+
+**ucode compatibility:** code must run on the ucode shipped with the oldest supported OpenWrt release (24.10). The host test toolchain is pinned to those revisions. Known differences:
+
+- `export function` declarations must end with `};`.
+- Options after the script name are parsed as interpreter options, so the CLI is started through a shell wrapper that passes `--`.
 
 ### 2.2 Runtime flow
 
@@ -172,15 +178,12 @@ config settings 'settings'
     option ext_max_len         '4'
     option sip_message         '1'                # SIP MESSAGE between phones
 
-config network 'network'
+config sip 'sip'
     option sip_port            '5060'
     option sip_tls_port        ''                 # empty = TLS off
     option rtp_start           '10000'
     option rtp_end             '10200'
-    option external_address    ''                 # public IP/hostname for NAT, auto-detect if empty
-    list   local_net           '192.168.1.0/24'   # default: derived from 'lan' interface
-    option bind_interface      'lan'              # which OpenWrt interfaces PJSIP binds to
-    option open_wan            '0'                # create fw4 rules for SIP/RTP on wan (with warning)
+    option external_address    ''                 # only when the router itself is behind another NAT
 
 config smtp 'smtp'
     option host '' / port '587' / tls '1' / user '' / password '' / from ''
@@ -192,6 +195,13 @@ config voicemail 'voicemail'
     option email_subject '…'
     option email_body '…'                         # placeholders: ${VM_NAME} ${VM_DUR} ${VM_MSGNUM} ${VM_MAILBOX} ${VM_CALLERID} ${VM_DATE}
 ```
+
+**Router network settings are not duplicated.** Interfaces, addresses and firewall rules stay where they are in LuCI (Network → Interfaces / Firewall). YunaPBX reads them:
+
+- **Local networks** (PJSIP `local_net`) are the IPv4 subnets of interfaces that are up and in a firewall zone without masquerading (lan, guest, VPN, …).
+- **Behind NAT:** if every WAN address (interfaces in masquerading zones) is private or CGNAT, the router is itself behind another NAT device. YunaPBX then shows a warning until `sip.external_address` is set. This is the one network setting that cannot be detected.
+- **Reachability from the internet** is a firewall decision. The SIP settings page links to Network → Firewall; YunaPBX never creates firewall rules.
+- **Regeneration:** configuration is regenerated on interface events and on commits of the `firewall` config.
 
 ### 3.4 Phones (legacy `Ext_SipPhones`)
 
@@ -502,7 +512,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
     - list messages per mailbox (count, date, caller);
     - play or download via `cgi-download`, and delete.
     - Admin access to voicemail is an intentional, documented admin capability.
-13. **Settings:** global, network, SMTP (with a "send test email" button), voicemail and feature codes.
+13. **Settings:** global, SIP (ports, optional public address, detected local networks, links to Network → Interfaces / Firewall), SMTP (with a "send test email" button), voicemail and feature codes.
 14. **Diagnostics:**
     - view generated config files (read-only);
     - Asterisk log tail;
@@ -636,9 +646,9 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
    - The generator **refuses** secrets shorter than 12 characters or equal to the username.
    - Voicemail PINs are separate from SIP secrets.
 3. **Asterisk exposure:**
-   - Default bind is LAN only, and `open_wan=0`.
-   - Turning on `open_wan` shows a warning and creates explicit fw4 rules (SIP port + RTP range). It recommends TLS and `ip` mode trunks with `match`.
-   - AMI is bound to localhost with a random secret.
+   - PJSIP binds to all addresses; reachability is controlled by the OpenWrt firewall, which rejects input from wan by default. YunaPBX never opens ports itself.
+   - The SIP settings page explains which ports to open in Network → Firewall for remote phones or providers, and recommends TLS and `ip` mode trunks with `match`.
+   - AMI is disabled; when a feature needs it, it is bound to localhost with a random secret.
 4. **Toll-fraud guards:**
    - inbound contexts can never reach routes (§5.1), and tests check this;
    - an optional PIN per route (for international routes);

@@ -7,16 +7,19 @@ PREFIX=$(realpath -m "${1:-.host}")
 SRC="$PREFIX/src"
 mkdir -p "$SRC"
 
-# Pinned revisions for reproducible builds.
-LIBUBOX_REV=${LIBUBOX_REV:-859f7dc923ed3bc9c4f33f8acbd4487fcf1d0bf7}
-UCI_REV=${UCI_REV:-74f6277aabffc943d026f406df57c22595134c42}
-UCODE_REV=${UCODE_REV:-9c39f4cbcfe6b137b4c71e5e31df35f5e79219d5}
+# Pinned to the revisions shipped in OpenWrt 24.10, the oldest supported
+# release, so host tests catch syntax the routers' ucode does not accept.
+# (package/utils/ucode, package/system/uci, package/libs/libubox Makefiles)
+LIBUBOX_REV=${LIBUBOX_REV:-49056d178f42da98048a5d4c23f83a6f6bc6dd80}
+UCI_REV=${UCI_REV:-16ff0badbde7e17ec3bd1f827ffe45922956cf86}
+UCODE_REV=${UCODE_REV:-3f64c8089bf3ea4847c96b91df09fbfcaec19e1d}
 
 INC="-I$PREFIX/include"
 LNK="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib"
 
 fetch() { # name url rev
 	[ -d "$SRC/$1/.git" ] || git clone -q "$2" "$SRC/$1"
+	git -C "$SRC/$1" cat-file -e "$3^{commit}" 2>/dev/null || git -C "$SRC/$1" fetch -q origin "$3"
 	git -C "$SRC/$1" checkout -q "$3"
 }
 
@@ -25,7 +28,8 @@ build() { # name [cmake args...]
 	cmake -S "$SRC/$n" -B "$SRC/$n/build" \
 		-DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" \
 		-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="$INC" \
-		-DCMAKE_EXE_LINKER_FLAGS="$LNK" -DCMAKE_SHARED_LINKER_FLAGS="$LNK" "$@"
+		-DCMAKE_EXE_LINKER_FLAGS="$LNK" -DCMAKE_SHARED_LINKER_FLAGS="$LNK" \
+		-DCMAKE_MODULE_LINKER_FLAGS="$LNK" -DCMAKE_INSTALL_RPATH="$PREFIX/lib" "$@"
 	cmake --build "$SRC/$n/build" -j"$(nproc)"
 	cmake --install "$SRC/$n/build"
 }

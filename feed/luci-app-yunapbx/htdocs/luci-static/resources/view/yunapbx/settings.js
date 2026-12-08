@@ -16,10 +16,14 @@ function regexValidator(re, msg) {
 
 return view.extend({
 	load: function() {
-		return common.callLastApply();
+		return Promise.all([
+			common.callLastApply(),
+			common.callStatus()
+		]);
 	},
 
-	render: function(report) {
+	render: function(data) {
+		var report = data[0], status = data[1];
 		var m, s, o;
 
 		m = new form.Map('yunapbx', _('PBX Settings'),
@@ -67,9 +71,22 @@ return view.extend({
 			_('Allow phones to send text messages (SIP MESSAGE) to each other.'));
 		o.default = '1';
 
-		// --- Network ---------------------------------------------------
-		s = m.section(form.NamedSection, 'network', 'network', _('Network'));
+		// --- SIP -------------------------------------------------------
+		// Interfaces, local networks and firewall rules are NOT configured
+		// here; they are taken from Network -> Interfaces / Firewall.
+		var net = (status && status.network) || {};
+
+		s = m.section(form.NamedSection, 'sip', 'sip', _('SIP'),
+			_('Ports used by the PBX. Phones on your local networks are detected automatically from <a href="%s">Interfaces</a> and <a href="%s">Firewall</a> zones. To accept calls from the internet (remote phones or providers that need inbound traffic), open the SIP and RTP ports in the <a href="%s">Firewall</a>.')
+				.format(L.url('admin/network/network'), L.url('admin/network/firewall'), L.url('admin/network/firewall')));
 		s.addremove = false;
+
+		o = s.option(form.DummyValue, '_local_nets', _('Local networks'));
+		o.cfgvalue = function() {
+			return (net.local_nets && net.local_nets.length)
+				? net.local_nets.join(', ')
+				: _('None detected');
+		};
 
 		o = s.option(form.Value, 'sip_port', _('SIP port (UDP)'));
 		o.datatype = 'port';
@@ -83,13 +100,12 @@ return view.extend({
 		o.datatype = 'range(1024,65535)';
 		o.placeholder = '10200';
 
-		o = s.option(form.Value, 'external_address', _('External address'),
-			_('Public IP address or hostname of this router, needed when phones or SIP providers are outside your network. Leave empty if all phones are on the LAN.'));
+		o = s.option(form.Value, 'external_address', _('Public address'),
+			(net.wan_private
+				? '<strong>' + _('This router\'s WAN address is private, so it is behind another router or modem.') + '</strong> '
+				: '') +
+			_('Only needed when this router is behind another NAT device and phones or SIP providers outside your network must reach the PBX. Enter the public IP address or a DNS name. Leave empty otherwise.'));
 		o.datatype = 'host';
-
-		o = s.option(form.DynamicList, 'local_net', _('Local networks'),
-			_('Networks that reach the PBX without NAT.'));
-		o.datatype = 'cidr';
 
 		// --- E-mail ----------------------------------------------------
 		s = m.section(form.NamedSection, 'smtp', 'smtp', _('E-mail (SMTP)'),

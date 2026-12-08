@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import { cursor } from 'uci';
 import { validate } from 'yunapbx.validate';
 import { render } from 'yunapbx.render';
+import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as asterisk from 'yunapbx.asterisk';
 import { read_file, write_file, is_dir, mkdir_p, rm_rf, list_files } from 'yunapbx.util';
 
@@ -23,6 +24,7 @@ export const DEFAULTS = {
 	statedir: '/var/run/yunapbx',
 	asterisk: '/usr/sbin/asterisk',
 	reload:   true,
+	ifdump:   null,   // file with "ubus call network.interface dump" output (tests)
 };
 
 function opts_with_defaults(opts) {
@@ -40,6 +42,21 @@ export function load(o) {
 	return c.get_all('yunapbx');
 };
 
+function issue(message) {
+	return { section: null, option: null, message: message };
+}
+
+// Router facts plus warnings about them, given the validated model.
+function netinfo(o, model, warnings) {
+	let net = gather_netinfo(o);
+	for (let w in net.warnings)
+		push(warnings, issue(w));
+	if (net.wan_private && !model.sip.external_address)
+		push(warnings, { section: 'sip', option: 'external_address',
+			message: 'The WAN address of this router is private, so it is behind another NAT device. Set the public address if phones or SIP providers outside your network must reach the PBX.' });
+	return net;
+}
+
 // Validate only. Returns { errors, warnings }.
 export function check(opts) {
 	let o = opts_with_defaults(opts);
@@ -54,7 +71,7 @@ export function render_to(opts, dir) {
 	if (length(v.errors))
 		return { errors: v.errors, warnings: v.warnings };
 	mkdir_p(dir);
-	let files = render(v.model);
+	let files = render(v.model, netinfo(o, v.model, v.warnings));
 	for (let name in sort(keys(files)))
 		write_file(`${dir}/${name}`, files[name], 420);  // 0644
 	return { errors: [], warnings: v.warnings, files: sort(keys(files)) };
@@ -143,7 +160,7 @@ export function apply(opts) {
 
 	let files;
 	try {
-		files = render(v.model);
+		files = render(v.model, netinfo(o, v.model, report.warnings));
 		rm_rf(staging);
 		mkdir_p(staging);
 		// Phase 0 files contain no secrets. TODO(phase 1): 0640 root:asterisk

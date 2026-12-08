@@ -29,22 +29,22 @@ function file(blocks) {
 	return join('\n', [ HEADER, ...blocks ]);
 }
 
-function render_pjsip(m) {
-	let net = m.network;
+function render_pjsip(m, net) {
+	let sip = m.sip;
 
 	let udp = [
 		[ 'type', 'transport' ],
 		[ 'protocol', 'udp' ],
 		// Bound to all addresses; exposure is controlled by the OpenWrt
-		// firewall (wan input is rejected by default, see network.open_wan).
-		[ 'bind', `0.0.0.0:${net.sip_port}` ],
+		// firewall (input from wan is rejected by default).
+		[ 'bind', `0.0.0.0:${sip.sip_port}` ],
 		[ 'allow_reload', 'yes' ],
 	];
-	for (let n in net.local_net)
+	for (let n in net.local_nets)
 		push(udp, [ 'local_net', n ]);
-	if (net.external_address) {
-		push(udp, [ 'external_media_address', net.external_address ]);
-		push(udp, [ 'external_signaling_address', net.external_address ]);
+	if (sip.external_address) {
+		push(udp, [ 'external_media_address', sip.external_address ]);
+		push(udp, [ 'external_signaling_address', sip.external_address ]);
 	}
 
 	return file([
@@ -59,8 +59,8 @@ function render_pjsip(m) {
 function render_rtp(m) {
 	return file([
 		section('general', [
-			[ 'rtpstart', m.network.rtp_start ],
-			[ 'rtpend', m.network.rtp_end ],
+			[ 'rtpstart', m.sip.rtp_start ],
+			[ 'rtpend', m.sip.rtp_end ],
 		]),
 	]);
 }
@@ -101,10 +101,11 @@ export const FILES = [
 	[ 'extensions.conf', render_extensions ],
 ];
 
+// model: validated config (validate.uc); net: router facts (netinfo.uc).
 // Returns { "<file name>": "<content>", ... }
-export function render(model) {
+export function render(model, net) {
 	let out = {};
 	for (let f in FILES)
-		out[f[0]] = f[1](model);
+		out[f[0]] = f[1](model, net ?? { local_nets: [] });
 	return out;
 };

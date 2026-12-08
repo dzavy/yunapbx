@@ -12,6 +12,8 @@ if [ -n "${FAKE_AST_DOWN:-}" ]; then
 fi
 case "$cmd" in
 	"core show version")
+		# Real Asterisk can print warnings before the answer.
+		echo "No ethernet interface found for seeding global EID. You will have to set it manually."
 		echo "Asterisk 23.2.2 built by test"; exit 0 ;;
 esac
 if [ -n "${FAKE_AST_FAIL:-}" ]; then

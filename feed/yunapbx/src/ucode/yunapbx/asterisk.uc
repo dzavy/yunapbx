@@ -18,9 +18,16 @@ export function rx(bin, command) {
 	return run(`${shell_quote(bin)} -rx ${shell_quote(command)}`);
 };
 
+// The CLI may print warnings before the answer (e.g. "No ethernet interface
+// found for seeding global EID"), so look for the version line anywhere.
+function version_line(output) {
+	let m = match(output ?? '', /(^|\n)(Asterisk [0-9][^\n]*)/);
+	return m ? m[2] : null;
+}
+
 export function running(bin) {
 	let r = rx(bin, 'core show version');
-	return r.code == 0 && match(r.output, /^Asterisk /) != null;
+	return r.code == 0 && version_line(r.output) != null;
 };
 
 // Heuristic: Asterisk's CLI exits 0 for most failures, so inspect the text.
@@ -51,11 +58,12 @@ export function reload(bin, files) {
 export function status(bin) {
 	let out = { running: false };
 	let v = rx(bin, 'core show version');
-	if (v.code != 0 || !match(v.output, /^Asterisk /))
+	let version = (v.code == 0) ? version_line(v.output) : null;
+	if (!version)
 		return out;
 
 	out.running = true;
-	out.version = trim(v.output);
+	out.version = version;
 
 	let up = rx(bin, 'core show uptime seconds');
 	let m = match(up.output, /System uptime: ([0-9]+)/);

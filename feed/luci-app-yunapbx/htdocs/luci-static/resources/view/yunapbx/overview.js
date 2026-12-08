@@ -7,11 +7,6 @@
 'require dom';
 'require yunapbx.common as common';
 
-var callStatus = rpc.declare({
-	object: 'yunapbx',
-	method: 'status'
-});
-
 var callGeneratedFiles = rpc.declare({
 	object: 'yunapbx',
 	method: 'generated_files',
@@ -45,7 +40,7 @@ function formatKb(kb) {
 return view.extend({
 	load: function() {
 		return Promise.all([
-			callStatus(),
+			common.callStatus(),
 			common.callLastApply(),
 			callGeneratedFiles()
 		]);
@@ -53,7 +48,8 @@ return view.extend({
 
 	renderStatus: function(st) {
 		var ast = (st && st.asterisk) || {},
-		    sto = (st && st.storage) || {};
+		    sto = (st && st.storage) || {},
+		    net = (st && st.network) || {};
 
 		var storage;
 		if (!sto.path)
@@ -68,7 +64,10 @@ return view.extend({
 			row(_('Uptime'), ast.running ? common.formatDuration(ast.uptime) : '-'),
 			row(_('Active calls'), ast.running ? String(ast.calls != null ? ast.calls : '-') : '-'),
 			row(_('Active channels'), ast.running ? String(ast.channels != null ? ast.channels : '-') : '-'),
-			row(_('Storage'), storage)
+			row(_('Storage'), storage),
+			row(_('Local networks'), (net.local_nets && net.local_nets.length) ? net.local_nets.join(', ') : _('None detected')),
+			row(_('WAN'), net.wan_private == null ? '-' :
+				(net.wan_private ? _('Behind another NAT device (private address)') : _('Public address')))
 		]);
 	},
 
@@ -146,7 +145,7 @@ return view.extend({
 			files.map(function(f) { return E('option', { 'value': f }, f); }));
 
 		poll.add(L.bind(function() {
-			return callStatus().then(L.bind(function(st) {
+			return common.callStatus().then(L.bind(function(st) {
 				dom.content(statusNode, this.renderStatus(st));
 			}, this));
 		}, this), 5);
