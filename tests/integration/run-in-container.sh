@@ -7,6 +7,10 @@ pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/    /'; }
 rx() { asterisk -rx "$1" 2>&1; }
 
+# The container has no network: let Asterisk's own-address lookups (host
+# name, A.ROOT-SERVERS.NET) fail fast instead of waiting for DNS timeouts.
+echo "127.0.0.1 $(hostname) A.ROOT-SERVERS.NET" >> /etc/hosts
+
 # 1. Package install step: first-boot setup (no Asterisk running yet).
 sh /etc/uci-defaults/90-yunapbx
 if grep -q '^#tryinclude "/var/etc/yunapbx/pjsip.conf"' /etc/asterisk/pjsip.conf; then
@@ -124,7 +128,11 @@ ls -l /var/etc/yunapbx/ > /tmp/perms
 grep -q -- '-rw-r----- .* root .*asterisk .* pjsip.conf' /tmp/perms && grep -q -- '-rw------- .* asterisk .*asterisk .* msmtprc' /tmp/perms \
 	&& pass "secret files not world-readable" || fail "secret files not world-readable" "$(cat /tmp/perms)"
 
+# 7. End-to-end calls against a second Asterisk (phones + provider).
+sh /usr/local/bin/e2e
+E2E=$?
+
 rx 'core stop now' >/dev/null
 echo
 echo "$PASS passed, $FAIL failed"
-[ "$FAIL" = 0 ]
+[ "$FAIL" = 0 ] && [ "$E2E" = 0 ]

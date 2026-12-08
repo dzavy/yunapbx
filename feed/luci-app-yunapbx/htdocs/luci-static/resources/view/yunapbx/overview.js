@@ -42,11 +42,28 @@ return view.extend({
 		return Promise.all([
 			common.callStatus(),
 			common.callLastApply(),
-			callGeneratedFiles()
+			callGeneratedFiles(),
+			common.callLiveStatus().catch(function() { return null; })
 		]);
 	},
 
-	renderStatus: function(st) {
+	renderLive: function(live) {
+		if (!live || !live.running)
+			return [];
+		var phones = Object.values(live.phones || {}).filter(function(p) { return p.enabled; });
+		var reg = phones.filter(function(p) { return p.registered; }).length;
+		var trunks = Object.keys(live.trunks || {}).filter(function(n) { return live.trunks[n].enabled; }).map(function(n) {
+			var t = live.trunks[n];
+			var state = (t.mode == 'register') ? t.registration : (t.reachable || _('IP trunk'));
+			return '%s: %s'.format(n, state);
+		});
+		return [
+			row(_('Phones registered'), _('%d of %d').format(reg, phones.length)),
+			row(_('Trunks'), trunks.length ? trunks.join(', ') : _('None'))
+		];
+	},
+
+	renderStatus: function(st, live) {
 		var ast = (st && st.asterisk) || {},
 		    sto = (st && st.storage) || {},
 		    net = (st && st.network) || {};
@@ -63,12 +80,13 @@ return view.extend({
 			row(_('Asterisk'), ast.running ? ast.version : E('strong', {}, _('Not running'))),
 			row(_('Uptime'), ast.running ? common.formatDuration(ast.uptime) : '-'),
 			row(_('Active calls'), ast.running ? String(ast.calls != null ? ast.calls : '-') : '-'),
-			row(_('Active channels'), ast.running ? String(ast.channels != null ? ast.channels : '-') : '-'),
+			row(_('Active channels'), ast.running ? String(ast.channels != null ? ast.channels : '-') : '-')
+		].concat(this.renderLive(live), [
 			row(_('Storage'), storage),
 			row(_('Local networks'), (net.local_nets && net.local_nets.length) ? net.local_nets.join(', ') : _('None detected')),
 			row(_('WAN'), net.wan_private == null ? '-' :
 				(net.wan_private ? _('Behind another NAT device (private address)') : _('Public address')))
-		]);
+		]));
 	},
 
 	renderLastApply: function(report) {
@@ -137,16 +155,19 @@ return view.extend({
 	},
 
 	render: function(data) {
-		var status = data[0], report = data[1], files = data[2];
+		var status = data[0], report = data[1], files = data[2], live = data[3];
 
-		var statusNode = E('div', {}, this.renderStatus(status));
+		var statusNode = E('div', {}, this.renderStatus(status, live));
 
 		var select = E('select', { 'class': 'cbi-input-select' },
 			files.map(function(f) { return E('option', { 'value': f }, f); }));
 
 		poll.add(L.bind(function() {
-			return common.callStatus().then(L.bind(function(st) {
-				dom.content(statusNode, this.renderStatus(st));
+			return Promise.all([
+				common.callStatus(),
+				common.callLiveStatus().catch(function() { return null; })
+			]).then(L.bind(function(r) {
+				dom.content(statusNode, this.renderStatus(r[0], r[1]));
 			}, this));
 		}, this), 5);
 

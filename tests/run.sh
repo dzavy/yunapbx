@@ -105,7 +105,7 @@ export FAKE_AST_LOG="$A/asterisk.log"
 apply() { # cmd [extra args]
 	cmd=$1; shift
 	gen "$cmd" --config-dir "$A/config" --live "$LIVE" --state-dir "$STATE" --asterisk "$FAKE_AST" \
-		--ifdump "$A/ifdump.json" "$@" > "$A/result.json" 2> "$A/stderr"
+		--ifdump "$A/ifdump.json" --root "$A/rootfs" "$@" > "$A/result.json" 2> "$A/stderr"
 }
 check_status() { # test-name expected-status
 	got=$(json_field "$A/result.json" status 2>/dev/null)
@@ -175,24 +175,28 @@ apply apply --no-reload
 check_status no-reload ok
 if [ ! -s "$FAKE_AST_LOG" ]; then pass "apply/no-reload-flag"; else fail "apply/no-reload-flag"; fi
 
+# 4g2. without storage the call history directory is created anyway.
+if [ -d "$A/rootfs/var/log/asterisk/cdr-custom" ]; then pass "apply/cdr-dir-without-storage"; else fail "apply/cdr-dir-without-storage"; fi
+
 # 4h. storage: runtime directories become links into settings.storage, and
 # files recorded before the storage was available are moved there.
 R="$A/root"
-mkdir -p "$R/mnt/usb" "$R/var/spool/asterisk/voicemail/default/201"
+mkdir -p "$R/mnt/usb" "$R/var/spool/asterisk/voicemail/default/201" "$R/var/lib/asterisk"
 echo msg > "$R/var/spool/asterisk/voicemail/default/201/msg0000.txt"
+echo db > "$R/var/lib/asterisk/astdb.sqlite3"
 use_case minimal
 sed -i "s|option storage ''|option storage '/mnt/usb/pbx'|" "$A/config/yunapbx"
 mkdir -p "$R/mnt/usb/pbx"
 apply apply --root "$R" --no-reload
 check_status storage unchanged
 if [ "$(readlink "$R/var/spool/asterisk/voicemail")" = /mnt/usb/pbx/voicemail ] \
-	&& [ "$(readlink "$R/var/lib/asterisk/astdb")" = /mnt/usb/pbx/astdb ] \
+	&& [ "$(readlink "$R/var/lib/asterisk/astdb.sqlite3")" = /mnt/usb/pbx/astdb.sqlite3 ] \
 	&& [ -d "$R/mnt/usb/pbx/cdr-custom" ]; then
 	pass "apply/storage-links"
 else
 	fail "apply/storage-links"; ls -lR "$R" | sed 's/^/    /'
 fi
-if [ -d "$R/mnt/usb/pbx/voicemail/default" ]; then pass "apply/storage-keeps-messages"; else fail "apply/storage-keeps-messages"; fi
+if [ -d "$R/mnt/usb/pbx/voicemail/default" ] && [ "$(cat "$R/mnt/usb/pbx/astdb.sqlite3")" = db ]; then pass "apply/storage-keeps-messages"; else fail "apply/storage-keeps-messages"; fi
 
 # 4i. storage directory missing (disk not mounted): warning, no links.
 rm -rf "$R" && mkdir -p "$R"

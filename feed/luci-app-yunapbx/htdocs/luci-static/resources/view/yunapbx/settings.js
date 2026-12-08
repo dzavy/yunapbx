@@ -127,10 +127,34 @@ return view.extend({
 
 		o = s.option(form.Value, 'password', _('Password'));
 		o.password = true;
-		o.validate = regexValidator(/^[!#-&(-~]{1,128}$/, _('Printable characters only, no quotes or spaces'));
+		o.validate = common.validators.password;
 
 		o = s.option(form.Value, 'from', _('Sender address'));
 		o.validate = regexValidator(/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$/, _('Expecting an e-mail address'));
+
+		// --- Voicemail -------------------------------------------------
+		s = m.section(form.NamedSection, 'voicemail', 'voicemail', _('Voicemail'));
+		s.addremove = false;
+
+		o = s.option(form.Value, 'max_msg_secs', _('Maximum message length'), _('Seconds'));
+		o.datatype = 'range(10,3600)';
+		o.placeholder = '180';
+
+		o = s.option(form.Flag, 'attach', _('Attach recording to e-mail'));
+		o.default = '1';
+
+		o = s.option(form.Flag, 'delete_after_email', _('Delete after e-mailing'),
+			_('Remove the message from the mailbox once it was sent by e-mail.'));
+		o.depends('attach', '1');
+
+		o = s.option(form.Value, 'email_subject', _('E-mail subject'),
+			_('Placeholders: ${VM_NAME}, ${VM_MAILBOX}, ${VM_CALLERID}, ${VM_DUR}, ${VM_DATE}, ${VM_MSGNUM}'));
+		o.placeholder = _('New voicemail from ${VM_CALLERID}');
+		o.validate = common.validators.re(/^([^$;[\]|]|\$\{VM_[A-Z]+\})*$/, _('Only ${VM_...} placeholders; no ; [ ] |'));
+
+		o = s.option(form.TextValue, 'email_body', _('E-mail text'));
+		o.rows = 5;
+		o.validate = common.validators.re(/^([^$;[\]|]|\$\{VM_[A-Z]+\})*$/, _('Only ${VM_...} placeholders; no ; [ ] |'));
 
 		return m.render().then(function(node) {
 			return E('div', {}, [ common.renderApplyBanner(report), node ]);

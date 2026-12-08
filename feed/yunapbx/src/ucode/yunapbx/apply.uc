@@ -29,10 +29,12 @@ export const DEFAULTS = {
 };
 
 // Runtime directories kept on persistent storage (spec 3.3, settings.storage).
+// [ runtime path, name in storage, kind ]. OpenWrt's asterisk.conf sets
+// astdbdir to /var/lib/asterisk, so the database is a single file there.
 const STORAGE_LINKS = [
-	[ '/var/spool/asterisk/voicemail', 'voicemail' ],
-	[ '/var/lib/asterisk/astdb',       'astdb' ],
-	[ '/var/log/asterisk/cdr-custom',  'cdr-custom' ],
+	[ '/var/spool/asterisk/voicemail',     'voicemail',      'directory' ],
+	[ '/var/lib/asterisk/astdb.sqlite3',   'astdb.sqlite3',  'file' ],
+	[ '/var/log/asterisk/cdr-custom',      'cdr-custom',     'directory' ],
 ];
 
 function opts_with_defaults(opts) {
@@ -75,46 +77,74 @@ function move(from, to) {
 // Point Asterisk's runtime directories into settings.storage with symlinks.
 // /var is a tmpfs, so this runs on every apply (and therefore at boot,
 // before Asterisk starts). Returns true if a link changed.
+// Directories Asterisk writes to but does not create itself. Without
+// storage they live in RAM.
+function ensure_runtime_dirs(o) {
+	for (let d in [ '/var/log/asterisk', '/var/log/asterisk/cdr-custom' ]) {
+		if (fs.lstat(o.root + d) != null)
+			continue;
+		mkdir_p(o.root + d, 488);  // 0750
+		chown_names(o.root + d, 'asterisk:asterisk');
+	}
+}
+
 function setup_storage(o, model, warnings) {
 	let storage = model.settings.storage;
-	if (storage == null)
+	if (storage == null) {
+		ensure_runtime_dirs(o);
 		return false;
+	}
 	if (!is_dir(o.root + storage)) {
 		push(warnings, { section: 'settings', option: 'storage',
 			message: `Storage directory ${storage} does not exist (is the disk mounted?); voicemail and call history are kept in RAM` });
+		ensure_runtime_dirs(o);
 		return false;
 	}
+	let warn = (msg) => push(warnings, { section: 'settings', option: 'storage', message: msg });
 
 	let changed = false;
 	for (let l in STORAGE_LINKS) {
-		let path = o.root + l[0], target = `${storage}/${l[1]}`;
-		mkdir_p(o.root + target, 488);  // 0750
-		chown_names(o.root + target, 'asterisk:asterisk');
+		let path = o.root + l[0], target = `${storage}/${l[1]}`, real = o.root + target;
+		if (l[2] == 'directory') {
+			mkdir_p(real, 488);  // 0750
+			chown_names(real, 'asterisk:asterisk');
+		}
 		if (fs.readlink(path) == target)
 			continue;
 
+		// This runs before the asterisk init script, which only creates and
+		// chowns its runtime directories when they do not exist yet.
+		let parent = fs.dirname(path);
+		if (!is_dir(parent)) {
+			mkdir_p(parent, 488);
+			chown_names(parent, 'asterisk:asterisk');
+		}
+
+		// Keep what was recorded before the storage was available; never
+		// delete anything that could not be moved.
 		let st = fs.lstat(path);
 		if (st?.type == 'directory') {
-			// Keep what was recorded before the storage was available.
-			// Never delete anything that could not be moved.
 			for (let f in (fs.lsdir(path) ?? []))
-				if (fs.lstat(`${o.root}${target}/${f}`) == null)
-					move(`${path}/${f}`, `${o.root}${target}/${f}`);
+				if (fs.lstat(`${real}/${f}`) == null)
+					move(`${path}/${f}`, `${real}/${f}`);
 			if (length(fs.lsdir(path) ?? [])) {
 				fs.rename(path, `${path}.old-${time()}`);
-				push(warnings, { section: 'settings', option: 'storage',
-					message: `Files in ${l[0]} that already exist in the storage were kept in ${l[0]}.old-*` });
+				warn(`Files in ${l[0]} that already exist in the storage were kept in ${l[0]}.old-*`);
 			}
 			else
 				fs.rmdir(path);
 		}
+		else if (st?.type == 'file') {
+			if (fs.lstat(real) != null || !move(path, real)) {
+				fs.rename(path, `${path}.old-${time()}`);
+				warn(`${l[0]} already exists in the storage; the old copy was kept as ${l[0]}.old-*`);
+			}
+		}
 		else if (st != null)
 			fs.unlink(path);
 
-		mkdir_p(fs.dirname(path));
 		if (!fs.symlink(target, path))
-			push(warnings, { section: 'settings', option: 'storage',
-				message: `Unable to link ${l[0]} to ${target}: ${fs.error()}` });
+			warn(`Unable to link ${l[0]} to ${target}: ${fs.error()}`);
 		else
 			changed = true;
 	}
@@ -320,9 +350,22 @@ export function generated_files(opts) {
 	return list_files(opts_with_defaults(opts).live);
 };
 
+// Generated files are shown in LuCI, also to read-only users: never
+// include passwords or voicemail PINs.
+function redact(name, content) {
+	content = replace(content, /(^|\n)(password *= *)[^\n]*/g, '$1$2********');
+	if (name == 'msmtprc')
+		content = replace(content, /(^|\n)password [^\n]*/g, '$1password ********');
+	if (name == 'voicemail.conf')
+		content = replace(content, /(^|\n)([0-9]+ => )[0-9]+,/g, '$1$2****,');
+	return content;
+}
+
+// Content of one generated file, with secrets removed.
 export function generated_file(opts, name) {
 	let o = opts_with_defaults(opts);
 	if (!(name in list_files(o.live)))
 		return null;
-	return read_file(`${o.live}/${name}`);
+	let content = read_file(`${o.live}/${name}`);
+	return (content == null) ? null : redact(name, content);
 };

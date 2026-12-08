@@ -1,6 +1,9 @@
 // Loads the rpcd plugin like rpcd does and calls the side-effect-free methods.
 'use strict';
 
+import * as fs from 'fs';
+import * as gen from 'yunapbx.apply';
+
 let count = 0, failures = 0;
 function ok(cond, name) {
 	count++;
@@ -32,6 +35,17 @@ ok(m.generated_file.call({ args: { name: '../../etc/shadow' } }).error != null, 
 
 ok(m.clear_feature.call({ args: { number: '201 ; core stop now' } }).error != null, 'clear_feature rejects non-numeric extensions');
 ok(m.clear_feature.call({ args: { number: '201', key: 'x/y' } }).error != null, 'clear_feature rejects unknown keys');
+
+// Secrets are redacted from generated files shown in LuCI.
+let live = `/tmp/rpcd-live-${time()}`;
+fs.mkdir(live);
+fs.writefile(`${live}/pjsip.conf`, '[201]\ntype = auth\npassword = Xk9pQ2mZ7vLwT4\n');
+fs.writefile(`${live}/msmtprc`, 'user a\npassword Mail-Pa55word\n');
+fs.writefile(`${live}/voicemail.conf`, '[default]\n201 => 4711,Alice,,,\n');
+let shown = join('', map([ 'pjsip.conf', 'msmtprc', 'voicemail.conf' ], (n) => gen.generated_file({ live: live }, n)));
+ok(index(shown, 'Xk9pQ2mZ7vLwT4') < 0 && index(shown, 'Mail-Pa55word') < 0 && index(shown, '4711') < 0, 'secrets redacted from generated files');
+ok(index(shown, '201 => ****,Alice') >= 0, 'redacted file keeps its structure');
+system(`rm -rf '${live}'`);
 
 print(`1..${count}\n`);
 exit(failures ? 1 : 0);

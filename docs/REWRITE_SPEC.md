@@ -473,7 +473,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 **Storage of runtime state:**
 
 - Forward and DND state is runtime state, stored in **AstDB**, not UCI.
-- It survives reboot only if `astdb.sqlite3` lives on persistent storage. The installer points Asterisk's `astdbdir` at `<storage>`.
+- It survives reboot only if `astdb.sqlite3` lives on persistent storage. Every apply links `/var/lib/asterisk/astdb.sqlite3` (OpenWrt's `astdbdir` is `/var/lib/asterisk`), the voicemail spool and the call history directory into `<storage>`, moving anything recorded before the storage was available. If the storage directory is missing (disk not mounted), nothing is linked and LuCI shows a warning.
 - LuCI shows this state on the phones page and lets the admin clear it, via rpcd → `asterisk -rx "database del …"`.
 
 ---

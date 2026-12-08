@@ -6,11 +6,14 @@
 			"type": "firstchild"
 		},
 		"depends": {
-			"acl": [ "luci-app-yunapbx-ro" ],
-			"uci": { "yunapbx": true }
+			"acl": [
+				"luci-app-yunapbx-ro"
+			],
+			"uci": {
+				"yunapbx": true
+			}
 		}
 	},
-
 	"admin/services/yunapbx/overview": {
 		"title": "Overview",
 		"order": 10,
@@ -19,7 +22,6 @@
 			"path": "yunapbx/overview"
 		}
 	},
-
 	"admin/services/yunapbx/settings": {
 		"title": "Settings",
 		"order": 90,
@@ -28,7 +30,82 @@
 			"path": "yunapbx/settings"
 		},
 		"depends": {
-			"acl": [ "luci-app-yunapbx" ]
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/phones": {
+		"title": "Phones",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/phones"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/trunks": {
+		"title": "Trunks",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/trunks"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/outgoing": {
+		"title": "Outgoing",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/outgoing"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/incoming": {
+		"title": "Incoming",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/incoming"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/timeframes": {
+		"title": "Timeframes",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/timeframes"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/history": {
+		"title": "Call history",
+		"order": 70,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/history"
 		}
 	}
 }
