@@ -122,6 +122,9 @@ LuCI view (JS) ──uci set/commit──▶ /etc/config/yunapbx
 | `features.conf` | transfer, parking, pickup codes |
 | `cdr*.conf` | call history backend (§6) |
 | `dongle.conf` | only with `yunapbx-dongle` |
+| `msmtprc` | SMTP account for voicemail e-mail (not an Asterisk file; 0600, owned by `asterisk`) |
+
+Files with secrets (`pjsip.conf`, `voicemail.conf`) are written `0640 root:asterisk`. The permissions are set before any content is written.
 
 ### 2.3 Apply semantics and errors
 
@@ -152,7 +155,7 @@ ringgroup:<name>    ring group / simple queue
 ivr:<name>          IVR menu (entry)
 voicemail:<name>    a phone's mailbox (optional ':busy' / ':unavail' greeting)
 conference:<name>   conference room
-external:<number>   dial out, through the outgoing rules of 'settings.default_route_context'
+external:<number>   dial out through the outgoing routes (all of them, in order)
 hangup:<busy|congestion|hangup>
 timeswitch:<name>   route by timeframe (§3.12)
 ```
@@ -163,6 +166,7 @@ timeswitch:<name>   route by timeframe (§3.12)
 - The generator resolves every destination to a `Goto()` target.
 - A destination that points to a missing section is an **apply error**.
 - Deleting a section in LuCI first warns which sections reference it.
+- `ringgroup`, `ivr` and `conference` arrive in Phase 2; until then the generator rejects them with an apply error.
 
 ### 3.3 Global settings
 
@@ -243,7 +247,6 @@ config trunk 'provider1'
     option mode           'register'     # register | ip (peer, IP-authenticated)
     option host           'sip.example.com'
     option port           '5060'
-    option transport      'udp'
     option outbound_proxy ''
     option username       ''
     option auth_user      ''             # if different from username
@@ -259,8 +262,6 @@ config trunk 'provider1'
     option from_user      ''             # legacy LocalUser / UserEqPhone / Voicepulse equivalents
     option from_domain    ''
     option user_eq_phone  '0'
-    option early_media    '1'
-    option direct_media   '0'
     option qualify        '60'           # seconds, 0 = off
     option cid_normalize  '1'            # +CC… / 00CC… → national format (§5.3)
     option inbound        'did'          # did = use incoming routes | dest = send everything to 'inbound_dest'
@@ -285,16 +286,11 @@ config emergency
 
 ### 3.7 Outgoing rules (legacy `OutgoingRules`, `OutgoingCIDRules`)
 
-These are evaluated in section order.
+These are evaluated in section order: the first route whose pattern matches wins, and its trunk list is the failover order (the next trunk is tried only when one is unavailable or congested). Internal numbers are always reachable and need no route; a phone can only dial the external routes listed in its `route` option.
 
 ```
-config route 'local'
-    option name     'Internal'
-    option type     'internal'          # internal | external
-
 config route 'national'
     option name     'National'
-    option type     'external'
     option prefix   '0'                 # dialled number starts with…
     option min_len  '9'                 # digits after the prefix (legacy RestBetweenLow/High)
     option max_len  '10'
@@ -304,8 +300,9 @@ config route 'national'
     list   trunk    'dongle1'
     option cid_number ''                # CID for calls using this rule
     option pin      ''                  # optional PIN prompt (e.g. for international)
-    option final    '1'                 # don't try further rules if all trunks fail
 ```
+
+**Caller ID on outgoing calls**, most specific first: the route's `cid_number`, the phone's `outbound_cid` (or its `cid_map` range), the trunk's `cid_number`. It is set only on the outgoing trunk leg (a pre-dial handler sets the connected line), so call history keeps the extension as the source.
 
 **Per-extension DIDs.** Outgoing caller ID per extension (legacy `OutgoingCIDRules`) is handled by:
 

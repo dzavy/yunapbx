@@ -24,7 +24,7 @@ if [ ! -x "$UCODE" ]; then
 fi
 
 uc() {
-	"$UCODE" -S -L "$ROOT/feed/yunapbx/src/ucode/*.uc" -L "$UCODE_LIB/*.so" "$@"
+	"$UCODE" -S -L "$ROOT/feed/yunapbx/src/ucode/*.uc" -L "$ROOT/tests/unit/*.uc" -L "$UCODE_LIB/*.so" "$@"
 }
 
 # Run yunapbx-gen the way /usr/sbin/yunapbx-gen does.
@@ -174,6 +174,34 @@ use_case minimal
 apply apply --no-reload
 check_status no-reload ok
 if [ ! -s "$FAKE_AST_LOG" ]; then pass "apply/no-reload-flag"; else fail "apply/no-reload-flag"; fi
+
+# 4h. storage: runtime directories become links into settings.storage, and
+# files recorded before the storage was available are moved there.
+R="$A/root"
+mkdir -p "$R/mnt/usb" "$R/var/spool/asterisk/voicemail/default/201"
+echo msg > "$R/var/spool/asterisk/voicemail/default/201/msg0000.txt"
+use_case minimal
+sed -i "s|option storage ''|option storage '/mnt/usb/pbx'|" "$A/config/yunapbx"
+mkdir -p "$R/mnt/usb/pbx"
+apply apply --root "$R" --no-reload
+check_status storage unchanged
+if [ "$(readlink "$R/var/spool/asterisk/voicemail")" = /mnt/usb/pbx/voicemail ] \
+	&& [ "$(readlink "$R/var/lib/asterisk/astdb")" = /mnt/usb/pbx/astdb ] \
+	&& [ -d "$R/mnt/usb/pbx/cdr-custom" ]; then
+	pass "apply/storage-links"
+else
+	fail "apply/storage-links"; ls -lR "$R" | sed 's/^/    /'
+fi
+if [ -d "$R/mnt/usb/pbx/voicemail/default" ]; then pass "apply/storage-keeps-messages"; else fail "apply/storage-keeps-messages"; fi
+
+# 4i. storage directory missing (disk not mounted): warning, no links.
+rm -rf "$R" && mkdir -p "$R"
+apply apply --root "$R" --no-reload
+if [ ! -e "$R/var/spool/asterisk/voicemail" ] && grep -q 'does not exist' "$A/result.json"; then
+	pass "apply/storage-not-mounted"
+else
+	fail "apply/storage-not-mounted"; sed 's/^/    /' "$A/result.json"
+fi
 
 echo
 echo "$PASS passed, $FAIL failed"

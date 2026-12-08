@@ -7,12 +7,16 @@
 import { run, shell_quote } from 'yunapbx.util';
 
 // Which CLI command reloads which generated file.
-export const RELOAD = {
-	'rtp.conf':        'module reload res_rtp_asterisk.so',
-	'pjsip.conf':      'module reload res_pjsip.so',
-	'manager.conf':    'manager reload',
-	'extensions.conf': 'dialplan reload',
-};
+// Order matters: the dialplan is reloaded last, once everything it uses is.
+export const RELOAD = [
+	[ 'rtp.conf',        'module reload res_rtp_asterisk.so' ],
+	[ 'pjsip.conf',      'module reload res_pjsip.so' ],
+	[ 'manager.conf',    'manager reload' ],
+	[ 'voicemail.conf',  'module reload app_voicemail.so' ],
+	[ 'cdr.conf',        'module reload cdr' ],
+	[ 'cdr_custom.conf', 'module reload cdr_custom.so' ],
+	[ 'extensions.conf', 'dialplan reload' ],
+];
 
 export function rx(bin, command) {
 	return run(`${shell_quote(bin)} -rx ${shell_quote(command)}`);
@@ -40,10 +44,10 @@ function failed(r) {
 // command at most once. Returns a list of { file, command, ok, output }.
 export function reload(bin, files) {
 	let results = [];
-	for (let name in [ 'rtp.conf', 'pjsip.conf', 'manager.conf', 'extensions.conf' ]) {
+	for (let e in RELOAD) {
+		let name = e[0], cmd = e[1];
 		if (!(name in files))
 			continue;
-		let cmd = RELOAD[name];
 		let r = rx(bin, cmd);
 		push(results, {
 			file: name,

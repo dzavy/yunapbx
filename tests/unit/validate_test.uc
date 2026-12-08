@@ -87,7 +87,7 @@ ok(has(r.errors, 'sip', 'sip_port'), 'list given for single-value option rejecte
 
 // --- unknown things are warnings, not errors -------------------------------
 r = validate(cfg(
-	sec('alice', 'phone', { number: '201' }),
+	sec('alice', 'fax_machine', { number: '201' }),
 	sec('settings', 'settings', { no_such_option: 'x' }, 1)
 ));
 ok(length(r.errors) == 0, 'unknown section type / option are not errors');

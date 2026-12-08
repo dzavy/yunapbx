@@ -21,6 +21,7 @@
 //   --asterisk BIN     asterisk binary           (default /usr/sbin/asterisk)
 //   --no-reload        never reload Asterisk
 //   --ifdump FILE      use FILE instead of "ubus call network.interface dump"
+//   --root DIR         prefix for runtime paths such as /var/spool (tests)
 //
 // Exit status: 0 on success (incl. "unchanged"), 1 on errors, 2 on bad usage.
 'use strict';
@@ -28,7 +29,7 @@
 import * as gen from 'yunapbx.apply';
 
 function usage() {
-	warn('Usage: yunapbx-gen check|render DIR|apply|revert|report [--config-dir DIR] [--live DIR] [--state-dir DIR] [--asterisk BIN] [--no-reload] [--ifdump FILE]\n');
+	warn('Usage: yunapbx-gen check|render DIR|apply|revert|report [--config-dir DIR] [--live DIR] [--state-dir DIR] [--asterisk BIN] [--no-reload] [--ifdump FILE] [--root DIR]\n');
 	exit(2);
 }
 
@@ -45,6 +46,7 @@ for (let i = 0; i < length(argv); i++) {
 	case '--asterisk':   opts.asterisk = argv[++i]; break;
 	case '--no-reload':  opts.reload   = false;     break;
 	case '--ifdump':     opts.ifdump   = argv[++i]; break;
+	case '--root':       opts.root     = argv[++i]; break;
 	case '-h':
 	case '--help':       usage();
 	default:

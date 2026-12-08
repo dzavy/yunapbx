@@ -17,7 +17,27 @@ define Package/yunapbx
   SUBMENU:=Telephony
   TITLE:=YunaPBX Asterisk configuration generator
   # Package names checked against the telephony feed (Asterisk 23.x).
-  DEPENDS:=+asterisk +asterisk-pjsip +asterisk-res-rtp-asterisk +ucode +ucode-mod-uci +ucode-mod-fs +rpcd-mod-ucode
+  DEPENDS:= \
+	+asterisk \
+	+asterisk-pjsip \
+	+asterisk-res-rtp-asterisk \
+	+asterisk-app-stack \
+	+asterisk-app-exec \
+	+asterisk-app-authenticate \
+	+asterisk-app-directed-pickup \
+	+asterisk-app-voicemail \
+	+asterisk-func-db \
+	+asterisk-func-cut \
+	+asterisk-func-dialplan \
+	+asterisk-cdr \
+	+asterisk-format-wav \
+	+asterisk-codec-alaw \
+	+asterisk-codec-ulaw \
+	+asterisk-codec-g722 \
+	+asterisk-sounds \
+	+msmtp \
+	+ca-bundle \
+	+ucode +ucode-mod-uci +ucode-mod-fs +rpcd-mod-ucode
   PKGARCH:=all
 endef
 
@@ -68,7 +88,7 @@ define Package/yunapbx/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/yunapbx disable
-for f in pjsip.conf extensions.conf rtp.conf manager.conf; do
+for f in pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf; do
 	[ -f "/etc/asterisk/$$f.yunapbx-orig" ] && mv "/etc/asterisk/$$f.yunapbx-orig" "/etc/asterisk/$$f"
 done
 exit 0

@@ -7,7 +7,7 @@ FROM ${OPENWRT_IMAGE}
 
 # OpenWrt 25.12+ uses apk, older releases opkg.
 RUN mkdir -p /var/lock /var/run && \
-    PKGS="asterisk asterisk-pjsip asterisk-res-rtp-asterisk ucode ucode-mod-uci ucode-mod-fs" && \
+    PKGS="asterisk asterisk-pjsip asterisk-res-rtp-asterisk asterisk-app-stack asterisk-app-exec asterisk-app-authenticate asterisk-app-directed-pickup asterisk-app-voicemail asterisk-func-db asterisk-func-cut asterisk-func-dialplan asterisk-cdr asterisk-format-wav asterisk-codec-alaw asterisk-codec-ulaw asterisk-codec-g722 asterisk-sounds msmtp ca-bundle ucode ucode-mod-uci ucode-mod-fs" && \
     if command -v apk >/dev/null 2>&1; then \
         apk update && apk add $PKGS; \
     else \
@@ -22,6 +22,7 @@ COPY feed/yunapbx/src/sbin/yunapbx-gen        /usr/sbin/yunapbx-gen
 COPY feed/yunapbx/src/yunapbx-gen.uc          /usr/share/yunapbx/yunapbx-gen.uc
 COPY feed/yunapbx/src/ucode/yunapbx/          /usr/share/ucode/yunapbx/
 COPY tests/integration/run-in-container.sh    /usr/local/bin/run-tests
+COPY tests/golden/pbx/config/yunapbx          /usr/local/share/yunapbx-test/pbx.uci
 
 RUN chmod 0755 /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests
 

@@ -17,10 +17,20 @@ export function write_file(path, data, mode) {
 	let f = fs.open(path, 'w');
 	if (!f)
 		die(`Unable to write ${path}: ${fs.error()}`);
-	f.write(data);
-	f.close();
+	// Restrict permissions before any (possibly secret) data is written.
 	if (mode != null)
 		fs.chmod(path, mode);
+	f.write(data);
+	f.close();
+};
+
+// chown with "user:group" names; quietly ignored when the user or group
+// does not exist (e.g. on a build host).
+export function chown_names(path, owner) {
+	if (owner == null)
+		return true;
+	let p = split(owner, ':');
+	return fs.chown(path, p[0], p[1] ?? p[0]) != null;
 };
 
 export function is_dir(path) {

@@ -1,0 +1,6 @@
+{ "interface": [
+	{ "interface": "loopback", "up": true, "ipv4-address": [ { "address": "127.0.0.1", "mask": 8 } ] },
+	{ "interface": "lan", "up": true, "ipv4-address": [ { "address": "192.168.1.1", "mask": 24 } ] },
+	{ "interface": "wan", "up": true, "ipv4-address": [ { "address": "203.0.113.10", "mask": 24 } ] },
+	{ "interface": "wan6", "up": true, "ipv4-address": [ ] }
+] }

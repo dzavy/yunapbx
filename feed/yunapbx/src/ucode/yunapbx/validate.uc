@@ -5,163 +5,14 @@
 // Every value that ends up in a generated Asterisk file passes through here.
 // UCI can be edited outside LuCI, so client-side checks are never trusted.
 // Values that could inject Asterisk configuration are REJECTED, not escaped.
+//
+// This module checks each option against the schema (schema.uc) and builds
+// the typed model; semantic.uc then checks relations between sections.
 'use strict';
 
-// ---------------------------------------------------------------------------
-// Primitive checks. Each returns null when valid, or an error message.
-// ---------------------------------------------------------------------------
-
-// Reject ASCII control characters (incl. newline, CR, NUL, DEL) everywhere.
-function has_control_chars(v) {
-	for (let i = 0; i < length(v); i++) {
-		let c = ord(v, i);
-		if (c < 32 || c == 127)
-			return true;
-	}
-	return false;
-}
-
-function re_check(re, msg) {
-	return (v) => match(v, re) ? null : msg;
-}
-
-function uint_check(min, max) {
-	return (v) => {
-		if (!match(v, /^[0-9]+$/))
-			return 'must be a whole number';
-		let n = int(v);
-		if (n < min || n > max)
-			return `must be between ${min} and ${max}`;
-		return null;
-	};
-}
-
-function enum_check(...allowed) {
-	return (v) => (v in allowed) ? null : `must be one of: ${join(', ', allowed)}`;
-}
-
-function is_ipv4(v) {
-	let m = match(v, /^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/);
-	if (!m)
-		return false;
-	for (let i = 1; i <= 4; i++)
-		if (int(m[i]) > 255)
-			return false;
-	return true;
-}
-
-function is_ipv6(v) {
-	// Deliberately simple: hex groups, colons, optional embedded IPv4.
-	return index(v, ':') >= 0 && length(v) <= 45 &&
-		match(v, /^[0-9A-Fa-f:.]+$/) != null && index(v, ':::') < 0;
-}
-
-function is_hostname(v) {
-	return length(v) <= 253 &&
-		match(v, /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/) != null;
-}
-
-function host_check(v) {
-	return (is_ipv4(v) || is_ipv6(v) || is_hostname(v)) ? null : 'must be a hostname or IP address';
-}
-
-function cidr_check(v) {
-	let m = match(v, regexp('^([^/]+)/([0-9]{1,3})$'));
-	if (m && is_ipv4(m[1]) && int(m[2]) <= 32)
-		return null;
-	if (m && is_ipv6(m[1]) && int(m[2]) <= 128)
-		return null;
-	return 'must be a network in CIDR notation, e.g. 192.168.1.0/24';
-}
-
-function path_check(v) {
-	if (!match(v, regexp('^/[A-Za-z0-9._/-]*$')))
-		return 'must be an absolute path using only letters, digits, ".", "_", "-" and "/"';
-	for (let part in split(v, '/'))
-		if (part == '..' || part == '.')
-			return 'must not contain "." or ".." path components';
-	return null;
-}
-
-const check = {
-	bool:      enum_check('0', '1'),
-	port:      uint_check(1, 65535),
-	rtp_port:  uint_check(1024, 65535),
-	digits3:   re_check(/^[0-9]{1,3}$/, 'must be 1 to 3 digits'),
-	prefix:    re_check(/^[0-9]{1,6}$/, 'must be 1 to 6 digits'),
-	timezone:  re_check(regexp('^[A-Za-z]+(/[A-Za-z0-9_+-]+){0,2}$'), 'must be an IANA timezone name, e.g. Europe/London'),
-	language:  re_check(/^[a-z]{2}(_[A-Za-z]{2})?$/, 'must be a language code, e.g. en or en_GB'),
-	username:  re_check(/^[A-Za-z0-9._@+-]{1,64}$/, 'may only contain letters, digits and . _ @ + -'),
-	email:     re_check(/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$/, 'must be an e-mail address'),
-	// SMTP password is only ever written to a mail helper config, never into
-	// Asterisk dialplan; still restrict it to printable ASCII without quotes.
-	password:  re_check(/^[!#-&(-~]{1,128}$/, 'must be printable ASCII without quotes or spaces'),
-	// Free text that Asterisk may see (e-mail subject/body). Control chars are
-	// already rejected globally; also forbid characters with meaning in .conf.
-	text:      re_check(/^[^];[|]*$/, 'must not contain ; [ ] or |'),
-	host:      host_check,
-	cidr:      cidr_check,
-	path:      path_check,
-};
-
-// ---------------------------------------------------------------------------
-// Schema. One entry per section type.
-//   singleton: section must be named after its type (e.g. 'settings')
-//   options:   name -> { check, type: 'int'|'bool'|'string', list, default }
-// ---------------------------------------------------------------------------
-
-export const SCHEMA = {
-	settings: {
-		singleton: true,
-		options: {
-			country_code:   { check: check.digits3 },
-			intl_prefix:    { check: check.prefix, default: '00' },
-			natl_prefix:    { check: check.prefix, default: '0' },
-			timezone:       { check: check.timezone },
-			sound_language: { check: check.language, default: 'en' },
-			storage:        { check: check.path },
-			ext_min_len:    { check: uint_check(2, 6), type: 'int', default: '3' },
-			ext_max_len:    { check: uint_check(2, 6), type: 'int', default: '4' },
-			sip_message:    { check: check.bool, type: 'bool', default: '1' },
-		},
-	},
-	// PBX-specific network settings only. Interfaces, local networks and
-	// firewall rules come from the router's own configuration (netinfo.uc).
-	sip: {
-		singleton: true,
-		options: {
-			sip_port:         { check: check.port, type: 'int', default: '5060' },
-			sip_tls_port:     { check: check.port, type: 'int' },
-			rtp_start:        { check: check.rtp_port, type: 'int', default: '10000' },
-			rtp_end:          { check: check.rtp_port, type: 'int', default: '10200' },
-			// Only needed when the router itself is behind another NAT.
-			external_address: { check: check.host },
-		},
-	},
-	smtp: {
-		singleton: true,
-		options: {
-			host:     { check: check.host },
-			port:     { check: check.port, type: 'int', default: '587' },
-			tls:      { check: check.bool, type: 'bool', default: '1' },
-			user:     { check: check.username },
-			password: { check: check.password },
-			from:     { check: check.email },
-		},
-	},
-	voicemail: {
-		singleton: true,
-		options: {
-			max_msg_secs:       { check: uint_check(10, 3600), type: 'int', default: '180' },
-			attach:             { check: check.bool, type: 'bool', default: '1' },
-			delete_after_email: { check: check.bool, type: 'bool', default: '0' },
-			email_subject:      { check: check.text },
-			email_body:         { check: check.text },
-		},
-	},
-};
-
-// ---------------------------------------------------------------------------
+import { has_control_chars } from 'yunapbx.checks';
+import { SCHEMA } from 'yunapbx.schema';
+import { semantic_checks } from 'yunapbx.semantic';
 
 function convert(spec, v) {
 	if (v == null)
@@ -173,42 +24,37 @@ function convert(spec, v) {
 	}
 }
 
-function default_section(stype) {
+function default_value(spec) {
+	if (spec.list)
+		return (type(spec.default) == 'array') ? [ ...spec.default ] : [];
+	return convert(spec, spec.default);
+}
+
+function default_section(schema) {
 	let out = {};
-	for (let name, spec in SCHEMA[stype].options)
-		out[name] = spec.list ? [] : convert(spec, spec.default);
+	for (let name, spec in schema.options)
+		out[name] = default_value(spec);
 	return out;
 }
 
-// Cross-field checks that a per-option check cannot express.
-function cross_checks(model, err) {
-	let n = model.sip;
-	if (n.rtp_start >= n.rtp_end)
-		err('sip', 'rtp_end', 'must be greater than rtp_start');
-	else if (n.rtp_end - n.rtp_start > 20000)
-		err('sip', 'rtp_end', 'RTP range must not exceed 20000 ports');
-	if (n.sip_port >= n.rtp_start && n.sip_port <= n.rtp_end)
-		err('sip', 'sip_port', 'must not be inside the RTP port range');
-	if (n.sip_tls_port != null && n.sip_tls_port == n.sip_port)
-		err('sip', 'sip_tls_port', 'must differ from sip_port');
-
-	let s = model.settings;
-	if (s.ext_min_len > s.ext_max_len)
-		err('settings', 'ext_max_len', 'must be greater than or equal to ext_min_len');
+function is_empty(v) {
+	return v == null || v === '' || (type(v) == 'array' && !length(v));
 }
 
 // Validate the raw output of uci get_all('yunapbx') (or null for no config).
+//
 // Returns { model, errors: [...], warnings: [...] }; errors and warnings are
 // { section, option, message } objects. 'model' is only meaningful when there
-// are no errors.
+// are no errors. In the model, singleton types are objects and collection
+// types are arrays (in config order) of objects that carry '.name'.
 export function validate(raw) {
 	let errors = [], warnings = [];
 	let err  = (section, option, message) => push(errors,   { section: section, option: option, message: message });
 	let warn = (section, option, message) => push(warnings, { section: section, option: option, message: message });
 
 	let model = {};
-	for (let stype in keys(SCHEMA))
-		model[stype] = default_section(stype);
+	for (let stype, schema in SCHEMA)
+		model[stype] = schema.singleton ? default_section(schema) : [];
 
 	raw = raw ?? {};
 	let sections = map(keys(raw), (k) => raw[k]);
@@ -226,12 +72,18 @@ export function validate(raw) {
 			err(name, null, `section of type '${stype}' must be named '${stype}'`);
 			continue;
 		}
+		if (schema.named && s['.anonymous']) {
+			err(name, null, `sections of type '${stype}' must be named`);
+			continue;
+		}
 		if (!s['.anonymous'] && !match(name, /^[a-z0-9_]{1,24}$/)) {
 			err(name, null, 'section name may only contain a-z, 0-9 and _ (max. 24 characters)');
 			continue;
 		}
 
-		let out = model[stype];
+		let out = schema.singleton ? model[stype] : default_section(schema);
+		let bad = {};
+
 		for (let opt in keys(s)) {
 			if (substr(opt, 0, 1) == '.')
 				continue;
@@ -246,6 +98,7 @@ export function validate(raw) {
 			if (type(value) == 'array') {
 				if (!spec.list) {
 					err(name, opt, 'must be a single value, not a list');
+					bad[opt] = true;
 					continue;
 				}
 				items = value;
@@ -254,34 +107,44 @@ export function validate(raw) {
 				items = [ value ];
 			}
 
-			let ok = true;
 			for (let v in items) {
 				let msg = null;
 				if (type(v) != 'string')
 					msg = 'must be a string';
-				else if (has_control_chars(v))
+				else if (has_control_chars(v, spec.multiline))
 					msg = 'must not contain control characters';
 				else if (v != '')
 					msg = spec.check(v);
 				if (msg) {
 					err(name, opt, msg);
-					ok = false;
+					bad[opt] = true;
+					break;
 				}
 			}
-			if (!ok)
+			if (bad[opt])
 				continue;
 
 			if (spec.list)
-				out[opt] = filter(items, (v) => v != '');
+				out[opt] = map(filter(items, (v) => v != ''), (v) => convert(spec, v));
 			else if (value == '')
-				out[opt] = convert(spec, spec.default);
+				out[opt] = default_value(spec);
 			else
 				out[opt] = convert(spec, value);
+		}
+
+		for (let opt, spec in schema.options)
+			if (spec.required && !bad[opt] && is_empty(out[opt]))
+				err(name, opt, 'is required');
+
+		if (!schema.singleton) {
+			out['.name'] = name;
+			out['.anonymous'] = !!s['.anonymous'];
+			push(model[stype], out);
 		}
 	}
 
 	if (!length(errors))
-		cross_checks(model, err);
+		semantic_checks(model, err, warn);
 
 	return { model: model, errors: errors, warnings: warnings };
 };

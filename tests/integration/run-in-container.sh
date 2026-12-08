@@ -71,6 +71,59 @@ yunapbx-gen revert > /tmp/revert.json
 out=$(rx 'rtp show settings')
 echo "$out" | grep -q '10000' && pass "revert restores previous config" || fail "revert restores previous config" "$(cat /tmp/revert.json; echo "$out")"
 
+# 6. Full Phase 1 configuration (tests/golden/pbx): Asterisk accepts it.
+cp /usr/local/share/yunapbx-test/pbx.uci /etc/config/yunapbx
+yunapbx-gen apply > /tmp/apply.json
+st=$?
+if [ "$st" = 0 ] && grep -q '"status": "ok"' /tmp/apply.json && ! grep -q '"ok": false' /tmp/apply.json; then
+	pass "phase 1 config applied and reloaded"
+else
+	fail "phase 1 config applied and reloaded" "$(cat /tmp/apply.json)"
+fi
+
+out=$(rx 'pjsip show endpoints')
+missing=""
+for e in 201 202 2000 trunk-prov trunk-backup; do
+	echo "$out" | grep -q "Endpoint:  $e[ /]" || missing="$missing $e"
+done
+echo "$out" | grep -q "Endpoint:  299[ /]" && missing="$missing (disabled phone 299 present)"
+[ -z "$missing" ] && pass "pjsip endpoints" || fail "pjsip endpoints:$missing" "$out"
+
+out=$(rx 'pjsip show registrations')
+echo "$out" | grep -q 'trunk-prov/sip:sip.example.com' && pass "trunk registration" || fail "trunk registration" "$out"
+
+out=$(rx 'voicemail show users')
+echo "$out" | grep -q '201 ' && echo "$out" | grep -q '2000 ' && pass "voicemail boxes" || fail "voicemail boxes" "$out"
+
+out=$(rx 'dialplan show 201@ph-alice')
+echo "$out" | grep -q 'yuna-ring' && pass "phone context reaches internal numbers" || fail "phone context reaches internal numbers" "$out"
+
+out=$(rx 'dialplan show 00441234567@ph-bob')
+echo "$out" | grep -q 'route-intl-dial' && fail "route permissions (bob must not dial international)" "$out" || pass "route permissions"
+
+# Every dialplan application and function used must be installed.
+# ("core show application X" prints "Command ... failed." when X is missing.)
+conf=/var/etc/yunapbx/extensions.conf
+apps=$(grep -oE '(,|\?)[A-Z][A-Za-z]+\(' "$conf" | tr -d ',?(' | sort -u)
+funcs=$( (grep -ohE '\$\{[A-Z_]+\(' "$conf" /var/etc/yunapbx/cdr_custom.conf; grep -oE 'Set\([A-Z_]+\(' "$conf" | sed 's/^Set//') \
+	| tr -d '${(' | sort -u)
+[ -n "$apps" ] && [ -n "$funcs" ] || fail "no applications/functions found in $conf"
+missing=""
+for a in $apps; do
+	rx "core show application $a" | grep -qi 'Info about application' || missing="$missing $a"
+done
+for f in $funcs; do
+	rx "core show function $f" | grep -qi 'Info about function' || missing="$missing $f()"
+done
+[ -z "$missing" ] && pass "dialplan applications and functions available" || fail "missing applications/functions:$missing"
+
+out=$(rx 'dialplan show')
+echo "$out" | grep -qi 'warning\|error' && fail "dialplan warnings" "$out" || pass "dialplan loads cleanly"
+
+ls -l /var/etc/yunapbx/ > /tmp/perms
+grep -q -- '-rw-r----- .* root .*asterisk .* pjsip.conf' /tmp/perms && grep -q -- '-rw------- .* asterisk .*asterisk .* msmtprc' /tmp/perms \
+	&& pass "secret files not world-readable" || fail "secret files not world-readable" "$(cat /tmp/perms)"
+
 rx 'core stop now' >/dev/null
 echo
 echo "$PASS passed, $FAIL failed"

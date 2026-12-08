@@ -10,10 +10,10 @@
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import { validate } from 'yunapbx.validate';
-import { render } from 'yunapbx.render';
+import { render, file_meta } from 'yunapbx.render';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as asterisk from 'yunapbx.asterisk';
-import { read_file, write_file, is_dir, mkdir_p, rm_rf, list_files } from 'yunapbx.util';
+import { read_file, write_file, chown_names, is_dir, mkdir_p, rm_rf, list_files, run, shell_quote } from 'yunapbx.util';
 
 export const DEFAULTS = {
 	confdir:  '/etc/config',
@@ -25,7 +25,15 @@ export const DEFAULTS = {
 	asterisk: '/usr/sbin/asterisk',
 	reload:   true,
 	ifdump:   null,   // file with "ubus call network.interface dump" output (tests)
+	root:     '',     // prefix for runtime paths (tests)
 };
+
+// Runtime directories kept on persistent storage (spec 3.3, settings.storage).
+const STORAGE_LINKS = [
+	[ '/var/spool/asterisk/voicemail', 'voicemail' ],
+	[ '/var/lib/asterisk/astdb',       'astdb' ],
+	[ '/var/log/asterisk/cdr-custom',  'cdr-custom' ],
+];
 
 function opts_with_defaults(opts) {
 	let o = {};
@@ -55,6 +63,62 @@ function netinfo(o, model, warnings) {
 		push(warnings, { section: 'sip', option: 'external_address',
 			message: 'The WAN address of this router is private, so it is behind another NAT device. Set the public address if phones or SIP providers outside your network must reach the PBX.' });
 	return net;
+}
+
+// rename() does not work across file systems (tmpfs -> USB disk).
+function move(from, to) {
+	if (fs.rename(from, to))
+		return true;
+	return run(`cp -a ${shell_quote(from)} ${shell_quote(to)} && rm -rf ${shell_quote(from)}`).code == 0;
+}
+
+// Point Asterisk's runtime directories into settings.storage with symlinks.
+// /var is a tmpfs, so this runs on every apply (and therefore at boot,
+// before Asterisk starts). Returns true if a link changed.
+function setup_storage(o, model, warnings) {
+	let storage = model.settings.storage;
+	if (storage == null)
+		return false;
+	if (!is_dir(o.root + storage)) {
+		push(warnings, { section: 'settings', option: 'storage',
+			message: `Storage directory ${storage} does not exist (is the disk mounted?); voicemail and call history are kept in RAM` });
+		return false;
+	}
+
+	let changed = false;
+	for (let l in STORAGE_LINKS) {
+		let path = o.root + l[0], target = `${storage}/${l[1]}`;
+		mkdir_p(o.root + target, 488);  // 0750
+		chown_names(o.root + target, 'asterisk:asterisk');
+		if (fs.readlink(path) == target)
+			continue;
+
+		let st = fs.lstat(path);
+		if (st?.type == 'directory') {
+			// Keep what was recorded before the storage was available.
+			// Never delete anything that could not be moved.
+			for (let f in (fs.lsdir(path) ?? []))
+				if (fs.lstat(`${o.root}${target}/${f}`) == null)
+					move(`${path}/${f}`, `${o.root}${target}/${f}`);
+			if (length(fs.lsdir(path) ?? [])) {
+				fs.rename(path, `${path}.old-${time()}`);
+				push(warnings, { section: 'settings', option: 'storage',
+					message: `Files in ${l[0]} that already exist in the storage were kept in ${l[0]}.old-*` });
+			}
+			else
+				fs.rmdir(path);
+		}
+		else if (st != null)
+			fs.unlink(path);
+
+		mkdir_p(fs.dirname(path));
+		if (!fs.symlink(target, path))
+			push(warnings, { section: 'settings', option: 'storage',
+				message: `Unable to link ${l[0]} to ${target}: ${fs.error()}` });
+		else
+			changed = true;
+	}
+	return changed;
 }
 
 // Validate only. Returns { errors, warnings }.
@@ -163,10 +227,11 @@ export function apply(opts) {
 		files = render(v.model, netinfo(o, v.model, report.warnings));
 		rm_rf(staging);
 		mkdir_p(staging);
-		// Phase 0 files contain no secrets. TODO(phase 1): 0640 root:asterisk
-		// once phone/trunk secrets are written.
-		for (let name in sort(keys(files)))
-			write_file(`${staging}/${name}`, files[name], 420);  // 0644
+		for (let name in sort(keys(files))) {
+			let meta = file_meta(name);
+			write_file(`${staging}/${name}`, files[name], meta.mode);
+			chown_names(`${staging}/${name}`, meta.owner);
+		}
 	}
 	catch (e) {
 		rm_rf(staging);
@@ -174,6 +239,10 @@ export function apply(opts) {
 		push(report.errors, { section: null, option: null, message: `Generating configuration failed: ${e.message}` });
 		return save_report(o, report);
 	}
+
+	if (setup_storage(o, v.model, report.warnings) && o.reload && asterisk.running(o.asterisk))
+		push(report.warnings, { section: 'settings', option: 'storage',
+			message: 'Storage location changed; restart Asterisk to move its database there' });
 
 	report.changed = changed_files(o.live, staging);
 	if (is_dir(o.live) && !length(report.changed)) {
