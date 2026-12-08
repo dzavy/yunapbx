@@ -7,12 +7,12 @@ PREFIX=$(realpath -m "${1:-.host}")
 SRC="$PREFIX/src"
 mkdir -p "$SRC"
 
-# Pinned to the revisions shipped in OpenWrt 24.10, the oldest supported
-# release, so host tests catch syntax the routers' ucode does not accept.
+# Pinned to the revisions shipped in OpenWrt 25.12, the supported release,
+# so host tests run the same ucode as the routers.
 # (package/utils/ucode, package/system/uci, package/libs/libubox Makefiles)
-LIBUBOX_REV=${LIBUBOX_REV:-49056d178f42da98048a5d4c23f83a6f6bc6dd80}
-UCI_REV=${UCI_REV:-16ff0badbde7e17ec3bd1f827ffe45922956cf86}
-UCODE_REV=${UCODE_REV:-3f64c8089bf3ea4847c96b91df09fbfcaec19e1d}
+LIBUBOX_REV=${LIBUBOX_REV:-7dd127841e82eb1cfb61185da37dde7b9bd9ba6d}
+UCI_REV=${UCI_REV:-66127cd76c5d0bd46d5a90302cc6110f53a4e2f8}
+UCODE_REV=${UCODE_REV:-85922056ef7abeace3cca3ab28bc1ac2d88e31b1}
 
 INC="-I$PREFIX/include"
 LNK="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib"

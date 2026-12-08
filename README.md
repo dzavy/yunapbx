@@ -49,7 +49,7 @@ CI builds both packages with the OpenWrt SDK on every push.
 
 Host tests need ucode with the `uci` and `fs` modules. The bootstrap script
 builds them (with libubox and libuci) into `.host/`, pinned to the versions in
-OpenWrt 24.10 so the tests catch syntax older routers reject:
+OpenWrt 25.12, the supported release:
 
 ```sh
 tests/bootstrap-host.sh

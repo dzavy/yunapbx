@@ -80,10 +80,7 @@ tests/
 legacy/            ← the current PHP code, moved here, read-only reference
 ```
 
-**ucode compatibility:** code must run on the ucode shipped with the oldest supported OpenWrt release (24.10). The host test toolchain is pinned to those revisions. Known differences:
-
-- `export function` declarations must end with `};`.
-- Options after the script name are parsed as interpreter options, so the CLI is started through a shell wrapper that passes `--`.
+**Target release:** OpenWrt 25.12 (apk). Older releases are not supported. The host test toolchain is pinned to the ucode, uci and libubox revisions 25.12 ships.
 
 ### 2.2 Runtime flow
 

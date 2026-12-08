@@ -48,16 +48,10 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     needs: host-tests
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - openwrt/rootfs:x86-64-openwrt-25.12
-          - openwrt/rootfs:x86-64-openwrt-24.10
     steps:
       - uses: actions/checkout@v4
       - name: Build test image
-        run: docker build -f tests/integration/Dockerfile --build-arg OPENWRT_IMAGE=${{ matrix.image }} -t yunapbx-it .
+        run: docker build -f tests/integration/Dockerfile -t yunapbx-it .
       - name: Run integration and end-to-end call tests
         run: docker run --rm --network none yunapbx-it
 

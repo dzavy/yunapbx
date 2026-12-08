@@ -5,15 +5,10 @@
 ARG OPENWRT_IMAGE=openwrt/rootfs:x86-64-openwrt-25.12
 FROM ${OPENWRT_IMAGE}
 
-# OpenWrt 25.12+ uses apk, older releases opkg.
 RUN mkdir -p /var/lock /var/run && \
     PKGS="asterisk asterisk-pjsip asterisk-res-rtp-asterisk asterisk-bridge-simple asterisk-bridge-native-rtp asterisk-bridge-builtin-features asterisk-res-musiconhold asterisk-app-stack asterisk-app-exec asterisk-app-authenticate asterisk-app-directed-pickup asterisk-app-voicemail asterisk-func-db asterisk-func-cut asterisk-func-dialplan asterisk-cdr asterisk-format-wav asterisk-format-gsm asterisk-codec-gsm asterisk-codec-alaw asterisk-codec-ulaw asterisk-codec-g722 asterisk-sounds msmtp ca-bundle ucode ucode-mod-uci ucode-mod-fs" && \
     TEST_PKGS="asterisk-res-clioriginate asterisk-app-milliwatt" && \
-    if command -v apk >/dev/null 2>&1; then \
-        apk update && apk add $PKGS $TEST_PKGS; \
-    else \
-        opkg update && opkg install $PKGS $TEST_PKGS; \
-    fi
+    apk update && apk add $PKGS $TEST_PKGS
 
 # Same layout as feed/yunapbx/Makefile installs.
 COPY feed/yunapbx/files/yunapbx.config        /etc/config/yunapbx

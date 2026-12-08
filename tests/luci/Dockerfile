@@ -7,7 +7,7 @@ ARG BASE_IMAGE=yunapbx-it
 FROM ${BASE_IMAGE}
 
 RUN PKGS="uhttpd uhttpd-mod-ubus rpcd rpcd-mod-ucode rpcd-mod-luci rpcd-mod-file luci-base luci-mod-admin-full luci-theme-bootstrap ucode-mod-ubus ucode-mod-uloop" && \
-    if command -v apk >/dev/null 2>&1; then apk add $PKGS; else opkg install $PKGS; fi
+    apk add $PKGS
 
 COPY feed/luci-app-yunapbx/htdocs/              /www/
 COPY feed/luci-app-yunapbx/root/                /

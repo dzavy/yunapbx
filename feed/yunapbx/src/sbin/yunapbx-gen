@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Wrapper for the ucode program: a shebang cannot pass "--", and without it
-# older ucode (OpenWrt 24.10) parses the program's own options (--live, ...)
-# as interpreter options.
+# Wrapper for the ucode program: a shebang cannot pass "-S" and "--", and
+# without "--" ucode may take the program's own options (--live, ...) as its
+# own.
 exec /usr/bin/ucode -S /usr/share/yunapbx/yunapbx-gen.uc -- "$@"
