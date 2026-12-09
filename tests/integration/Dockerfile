@@ -32,9 +32,12 @@ RUN mkdir -p /usr/share/yunapbx/modules && \
     . /lib/functions.sh && group_add_user dialout asterisk
 COPY tests/golden/pbx/config/yunapbx          /usr/local/share/yunapbx-test/pbx.uci
 COPY tests/integration/e2e.uci                /usr/local/share/yunapbx-test/e2e.uci
+# Certificate for SIP over TLS, root-only like acme keeps it; renewed.* is
+# what a renewal puts there.
+COPY tests/integration/tls/                   /etc/yunapbx-test/tls/
 COPY tests/integration/e2e.sh                 /usr/local/bin/e2e
 COPY tests/integration/peer/                  /etc/peer/
 
-RUN chmod 0755 /usr/libexec/yunapbx/sms-in /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
+RUN chmod 0600 /etc/yunapbx-test/tls/*.key && chmod 0755 /usr/libexec/yunapbx/sms-in /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
 
 CMD ["/bin/sh", "/usr/local/bin/run-tests"]

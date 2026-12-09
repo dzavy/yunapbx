@@ -42,7 +42,9 @@ const MODULES_DIR = '/usr/share/yunapbx/modules';
 // astdbdir to /var/lib/asterisk, so the database is a single file there.
 const STORAGE_LINKS = [
 	[ '/var/spool/asterisk/voicemail',     'voicemail',      'directory' ],
-	[ '/var/lib/asterisk/astdb.sqlite3',   'astdb.sqlite3',  'file' ],
+	// In a directory of its own: SQLite creates its journal next to the
+	// database, and the storage directory itself may belong to root.
+	[ '/var/lib/asterisk/astdb.sqlite3',   'db/astdb.sqlite3', 'file' ],
 	[ '/var/log/asterisk/cdr-custom',      'cdr-custom',     'directory' ],
 ];
 
@@ -171,6 +173,14 @@ function setup_storage(o, model, warnings) {
 			mkdir_p(real, 488);  // 0750
 			chown_names(real, 'asterisk:asterisk');
 		}
+		else if (!is_dir(fs.dirname(real))) {
+			mkdir_p(fs.dirname(real), 488);
+			chown_names(fs.dirname(real), 'asterisk:asterisk');
+		}
+		// Earlier versions kept the database directly in the storage.
+		let legacy = `${o.root}${storage}/${fs.basename(l[1])}`;
+		if (legacy != real && fs.lstat(legacy)?.type == 'file' && fs.lstat(real) == null)
+			move(legacy, real);
 		if (fs.readlink(path) == target)
 			continue;
 
@@ -297,6 +307,14 @@ function new_report(action) {
 	};
 }
 
+// files: names that differ between the old and the new generated set.
+function tls_replaced(o, files) {
+	for (let n in files)
+		if (match(n, /^tls-[0-9a-f]+\.crt$/) && !fs.access(`${o.live}/${n}`))
+			return true;
+	return false;
+}
+
 function do_reload(o, report, files) {
 	if (!o.reload || !length(files))
 		return true;
@@ -312,6 +330,17 @@ function do_reload(o, report, files) {
 		push(report.reload, r);
 	if ('logger.conf' in files)
 		restore_sip_channel({ asterisk: o.asterisk });
+	// A replaced (renewed) or removed TLS certificate: the reload rebuilt the
+	// transport, but connections phones opened before stay up and Asterisk
+	// can no longer send on them. A restart closes them and phones connect
+	// again; it waits for calls in progress to end.
+	if (tls_replaced(o, files)) {
+		let r = asterisk.rx(o.asterisk, 'core restart when convenient');
+		push(report.reload, { file: 'tls', command: 'core restart when convenient',
+			ok: r.code == 0, output: trim(r.output ?? '') });
+		push(report.warnings, { section: 'sip', option: 'tls_cert',
+			message: 'Asterisk restarts as soon as no calls are active, to use the new TLS certificate' });
+	}
 	return length(filter(results, (r) => !r.ok)) == 0;
 }
 

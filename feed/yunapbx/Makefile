@@ -21,6 +21,7 @@ define Package/yunapbx
 	+asterisk \
 	+asterisk-pjsip \
 	+asterisk-res-rtp-asterisk \
+	+asterisk-res-srtp \
 	+asterisk-bridge-simple \
 	+asterisk-bridge-native-rtp \
 	+asterisk-bridge-builtin-features \

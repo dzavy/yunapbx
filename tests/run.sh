@@ -214,14 +214,27 @@ apply apply --root "$R" --no-reload
 # Music on hold and recorded sounds move to the storage too.
 check_status storage ok
 if [ "$(readlink "$R/var/spool/asterisk/voicemail")" = /mnt/usb/pbx/voicemail ] \
-	&& [ "$(readlink "$R/var/lib/asterisk/astdb.sqlite3")" = /mnt/usb/pbx/astdb.sqlite3 ] \
+	&& [ "$(readlink "$R/var/lib/asterisk/astdb.sqlite3")" = /mnt/usb/pbx/db/astdb.sqlite3 ] \
 	&& [ -d "$R/mnt/usb/pbx/cdr-custom" ] \
 	&& [ -d "$R/mnt/usb/pbx/sounds" ] && [ -d "$R/mnt/usb/pbx/moh/default" ]; then
 	pass "apply/storage-links"
 else
 	fail "apply/storage-links"; ls -lR "$R" | sed 's/^/    /'
 fi
-if [ -d "$R/mnt/usb/pbx/voicemail/default" ] && [ "$(cat "$R/mnt/usb/pbx/astdb.sqlite3")" = db ]; then pass "apply/storage-keeps-messages"; else fail "apply/storage-keeps-messages"; fi
+if [ -d "$R/mnt/usb/pbx/voicemail/default" ] && [ "$(cat "$R/mnt/usb/pbx/db/astdb.sqlite3")" = db ]; then pass "apply/storage-keeps-messages"; else fail "apply/storage-keeps-messages"; fi
+
+# 4h2. database of an earlier version directly in the storage: moved into db/.
+R="$A/root-legacy"
+mkdir -p "$R/mnt/usb/pbx" "$R/var/lib/asterisk"
+echo legacy > "$R/mnt/usb/pbx/astdb.sqlite3"
+ln -s /mnt/usb/pbx/astdb.sqlite3 "$R/var/lib/asterisk/astdb.sqlite3"
+apply apply --root "$R" --no-reload
+if [ "$(cat "$R/mnt/usb/pbx/db/astdb.sqlite3" 2>/dev/null)" = legacy ] && [ "$(readlink "$R/var/lib/asterisk/astdb.sqlite3")" = /mnt/usb/pbx/db/astdb.sqlite3 ] && [ ! -e "$R/mnt/usb/pbx/astdb.sqlite3" ]; then
+	pass "apply/storage-db-migrated"
+else
+	fail "apply/storage-db-migrated"; ls -lR "$R" | sed 's/^/    /'
+fi
+R="$A/root"
 
 # 4i. storage directory missing (disk not mounted): warning, no links.
 rm -rf "$R" && mkdir -p "$R"
@@ -247,6 +260,35 @@ if grep -q 'Sound \\"welcome\\" has not been' "$A/result.json" && grep -q 'Sound
 	fi
 else
 	fail "apply/missing-sounds-warned"; sed 's/^/    /' "$A/result.json"
+fi
+
+# 4k. TLS: enabling only reloads; a renewed certificate (new content, same
+# paths) also restarts Asterisk once no calls are active.
+R="$A/root-tls"
+rm -rf "$A/config" && mkdir -p "$A/config" "$R"
+cp -r "$ROOT/tests/golden/tls/root/." "$R/"
+use_case tls
+: > "$FAKE_AST_LOG"
+apply apply --root "$R"
+check_status tls-enabled ok
+if ls "$LIVE"/tls-*.key > /dev/null 2>&1 && ! grep -q 'core restart' "$FAKE_AST_LOG"; then pass "apply/tls-enable-reloads"; else fail "apply/tls-enable-reloads"; sed 's/^/    /' "$FAKE_AST_LOG"; fi
+cp "$ROOT/tests/integration/tls/renewed.crt" "$R/etc/ssl/pbx.crt"
+cp "$ROOT/tests/integration/tls/renewed.key" "$R/etc/ssl/pbx.key"
+: > "$FAKE_AST_LOG"
+apply apply --root "$R"
+check_status tls-renewed ok
+if grep -qx 'module reload res_pjsip.so' "$FAKE_AST_LOG" && grep -qx 'core restart when convenient' "$FAKE_AST_LOG" \
+	&& [ "$(ls "$LIVE"/tls-*.crt | wc -l)" = 1 ] && grep -q 'restarts as soon as no calls' "$A/result.json"; then
+	pass "apply/tls-renewal-restarts"
+else
+	fail "apply/tls-renewal-restarts"; sed 's/^/    /' "$FAKE_AST_LOG" "$A/result.json"
+fi
+rm -f "$R/etc/ssl/pbx.key"
+apply apply --root "$R"
+if grep -q 'Unable to read the TLS key' "$A/result.json" && ! ls "$LIVE"/tls-* > /dev/null 2>&1 && ! grep -q transport-tls "$LIVE/pjsip.conf"; then
+	pass "apply/tls-key-missing-warns"
+else
+	fail "apply/tls-key-missing-warns"; sed 's/^/    /' "$A/result.json"
 fi
 
 echo

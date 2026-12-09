@@ -111,6 +111,7 @@ LuCI view (JS) ──uci set/commit──▶ /etc/config/yunapbx
 | Generated file | Contents |
 |---|---|
 | `pjsip.conf` | transport(s), phone endpoints/auths/aors, trunk registrations/endpoints/identify |
+| `tls-<hash>.crt`, `tls-<hash>.key` | copies of the TLS certificate and key (§3.3), 0640 root:asterisk |
 | `rtp.conf` | RTP port range |
 | `manager.conf` | AMI: disabled until needed; bound to localhost when enabled |
 | `logger.conf` | notices, warnings, errors and security events to syslog (`local0`): `logread`, LuCI's System Log and OpenWrt's remote syslog setting. No log files in RAM; `queue_log` off. |
@@ -185,6 +186,8 @@ config settings 'settings'
 config sip 'sip'
     option sip_port            '5060'
     option sip_tls_port        ''                 # empty = TLS off
+    option tls_cert            ''                 # existing PEM certificate, e.g. from ACME
+    option tls_key             ''                 # its PEM private key
     option rtp_start           '10000'
     option rtp_end             '10200'
     option external_address    ''                 # only when the router itself is behind another NAT
@@ -207,6 +210,8 @@ config voicemail 'voicemail'
 - **Reachability from the internet** is a firewall decision. The SIP settings page links to Network → Firewall; YunaPBX never creates firewall rules.
 - **Regeneration:** configuration is regenerated on interface events and on commits of the `firewall` config.
 
+**SIP over TLS.** Setting `sip_tls_port`, `tls_cert` and `tls_key` adds a TLS transport (TLS 1.2). The certificate and key must already be on the router (ACME, uploaded, …); obtaining and renewing them is out of scope. Asterisk runs as `asterisk` and usually can't read the key (ACME keeps it root-only), so apply copies both into the generated files under names that contain a hash of their content. A renewed certificate therefore changes `pjsip.conf`, and the reload rebuilds the transport (`allow_reload`). Run `yunapbx-gen apply` after a renewal, for example from the renewal hook. Unreadable or non-PEM files drop TLS and produce a warning. LuCI never shows the key. Phones and trunks choose `transport udp|tls`; `srtp` (SDES) requires TLS, because SDES sends keys in the signalling. PJSIP's endpoint `transport` only applies to requests the PBX sends, so a phone set to TLS could still register over UDP; SRTP then fails, because the PBX requires it.
+
 ### 3.4 Phones (legacy `Ext_SipPhones`)
 
 ```
@@ -215,7 +220,8 @@ config phone 'alice'
     option number       '201'
     option name         'Alice Smith'
     option secret       '<generated, ≥16 chars>'
-    option transport    'udp'          # udp | tcp | tls
+    option transport    'udp'          # udp | tls
+    option srtp         '0'            # SDES-SRTP, only with tls
     list   codec        'g722'
     list   codec        'alaw'
     option dtmf_mode    'rfc4733'      # rfc4733 | inband | info | auto
@@ -248,6 +254,8 @@ config trunk 'provider1'
     option host           'sip.example.com'
     option port           '5060'
     option outbound_proxy ''
+    option transport      'udp'          # udp | tls
+    option srtp           '0'            # SDES-SRTP, only with tls
     option username       ''
     option auth_user      ''             # if different from username
     option secret         ''
@@ -494,7 +502,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 **Storage of runtime state:**
 
 - Forward and DND state is runtime state, stored in **AstDB**, not UCI.
-- It survives reboot only if `astdb.sqlite3` lives on persistent storage. Every apply links `/var/lib/asterisk/astdb.sqlite3` (OpenWrt's `astdbdir` is `/var/lib/asterisk`), the voicemail spool and the call history directory into `<storage>`, moving anything recorded before the storage was available. If the storage directory is missing (disk not mounted), nothing is linked and LuCI shows a warning.
+- It survives reboot only if `astdb.sqlite3` lives on persistent storage. Every apply links `/var/lib/asterisk/astdb.sqlite3` (OpenWrt's `astdbdir` is `/var/lib/asterisk`) to `<storage>/db/` (a directory of its own that Asterisk can write, for SQLite's journal), the voicemail spool and the call history directory into `<storage>`, moving anything recorded before the storage was available. If the storage directory is missing (disk not mounted), nothing is linked and LuCI shows a warning.
 - LuCI shows this state on the phones page and lets the admin clear it, via rpcd → `asterisk -rx "database del …"`.
 
 ---

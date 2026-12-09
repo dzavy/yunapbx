@@ -36,6 +36,7 @@ ok(credentials(m, 'alice', "a'b", 'uri', qr).error, 'quote in host refused');
 ok(credentials(null, 'alice', 'pbx.lan', 'uri', qr).error, 'invalid configuration');
 is(credentials(m, 'alice', 'pbx.lan', 'uri', `${tmp}/missing`).qr_svg, null, 'no QR without qrencode');
 is(qr_text({ server: 'h', port: 5060, username: '1', password: 'p', name: 'n' }, 'uri'), 'sip:1:p@h:5060', 'qr_text');
+is(qr_text({ server: 'h', port: 5061, transport: 'tls', username: '1', password: 'p', name: 'n' }, 'uri'), 'sip:1:p@h:5061;transport=tls', 'qr_text over TLS');
 
 system(`rm -rf '${tmp}'`);
 done();

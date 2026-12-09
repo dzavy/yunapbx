@@ -45,6 +45,12 @@
 			"file": {
 				"/tmp/yunapbx-download/*": [
 					"read"
+				],
+				"/": [
+					"list"
+				],
+				"/*": [
+					"list"
 				]
 			}
 		},

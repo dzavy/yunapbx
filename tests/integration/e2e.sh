@@ -81,6 +81,55 @@ st=$(call alice 202)
 expect "alice calls bob: answered" "$st" ANSWER
 expect "alice calls bob: caller ID" "$(pget bob_cid)" 201
 
+# --- SIP over TLS with SRTP (carol) -------------------------------------------------
+tls_key=$(ls /var/etc/yunapbx/tls-*.key 2>/dev/null)
+expect "TLS key copied, readable by Asterisk only" "$(ls -l $tls_key 2>/dev/null | awk '{print $1, $3, $4}')" "-rw-r----- root asterisk"
+if wait_for 30 registered 203; then
+	pass "carol registered over TLS"
+else
+	fail "carol registered over TLS" "$(pbx 'pjsip show transports'; pbx 'pjsip show contacts'; peer 'pjsip show registrations'; logread | tail -20)"
+fi
+reset
+st=$(call alice 203)
+expect "call to a TLS phone answered (SRTP)" "$st" ANSWER
+expect "call to a TLS phone uses TLS" "$(pget carol_secure)" 1
+# The PBX requires SDES on 203 (not optimistic): answered means SRTP.
+reset
+st=$(call carol 202)
+expect "TLS phone calls bob" "$st" ANSWER
+
+# Renewal: new files at the same paths, apply, the transport uses them.
+cp /etc/yunapbx-test/tls/renewed.crt /etc/yunapbx-test/tls/pbx.crt
+cp /etc/yunapbx-test/tls/renewed.key /etc/yunapbx-test/tls/pbx.key
+up_before=$(pbx 'core show uptime seconds' | sed -n 's/^System uptime: //p')
+yunapbx-gen apply > /tmp/e2e-apply.json
+# Apply restarts Asterisk (no calls active): wait until it is back.
+sleep 3
+booted() { pbx 'core waitfullybooted' | grep -q 'fully booted'; }
+restarted() { up=$(pbx 'core show uptime seconds' | sed -n 's/^System uptime: //p'); [ -n "$up" ] && [ "$up" -lt "$up_before" ]; }
+if wait_for 60 booted && restarted; then
+	pass "Asterisk restarted for the renewed certificate"
+else
+	fail "Asterisk restarted for the renewed certificate" "$(cat /tmp/e2e-apply.json; logread | tail -20)"
+fi
+# Restarted by exec, already without root: still user asterisk, group dialout.
+ast_pid=$(cat /var/run/asterisk/asterisk.pid 2>/dev/null)
+dialout=$(awk -F: '$1 == "dialout" {print $3}' /etc/group)
+expect "Asterisk runs as asterisk after the restart" \
+	"$(awk -v g="$dialout" '/^Uid:/ {u = $2} /^Groups:/ {for (i = 2; i <= NF; i++) if ($i == g) d = 1} END {print u, d + 0}' /proc/$ast_pid/status 2>/dev/null)" \
+	"$(id -u asterisk) 1"
+new_key=$(ls /var/etc/yunapbx/tls-*.key 2>/dev/null)
+if [ -n "$new_key" ] && [ "$new_key" != "$tls_key" ] && pbx 'pjsip show transport transport-tls' | grep -q "priv_key_file .*: $new_key"; then
+	pass "renewed certificate used after apply"
+else
+	fail "renewed certificate used after apply" "$tls_key -> $new_key; $(cat /tmp/e2e-apply.json; pbx 'pjsip show transport transport-tls')"
+fi
+# The restart closed the TLS connections: phones register again.
+wait_for 30 registered 203 || fail "TLS phone registers again after the renewal" "$(pbx 'pjsip show contacts'; peer 'pjsip show registrations')"
+reset
+st=$(call alice 203)
+expect "TLS phone reachable after the renewal" "$st" ANSWER
+
 # --- outbound through the trunk -----------------------------------------------------
 reset
 st=$(call alice 0601234567)

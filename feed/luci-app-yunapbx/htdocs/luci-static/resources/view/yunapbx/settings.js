@@ -92,6 +92,28 @@ return view.extend({
 		o.datatype = 'port';
 		o.placeholder = '5060';
 
+		o = s.option(form.Value, 'sip_tls_port', _('SIP port (TLS)'),
+			_('Leave empty to disable SIP over TLS. Phones and trunks choose UDP or TLS in their own settings.'));
+		o.datatype = 'port';
+		o.placeholder = '5061';
+
+		// An existing certificate (acme, uploaded, ...): obtaining and renewing
+		// it is not done here. Run "yunapbx-gen apply" after a renewal.
+		var tlsFile = function(name, title, description) {
+			var f = s.option(form.FileUpload, name, title, description);
+			f.depends({ sip_tls_port: /./ });
+			f.root_directory = '/';
+			f.enable_upload = false;
+			f.enable_remove = false;
+			f.enable_download = false;
+			f.rmempty = false;
+			return f;
+		};
+		tlsFile('tls_cert', _('TLS certificate'),
+			_('An existing PEM certificate on the router, for example one issued by ACME. Getting and renewing the certificate is not done here; after it is renewed, run <code>yunapbx-gen apply</code> (for example from the renewal hook).'));
+		tlsFile('tls_key', _('TLS private key'),
+			_('The PEM private key for the certificate. The PBX keeps a copy that only Asterisk can read.'));
+
 		o = s.option(form.Value, 'rtp_start', _('RTP port range start'));
 		o.datatype = 'range(1024,65535)';
 		o.placeholder = '10000';

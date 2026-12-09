@@ -103,6 +103,55 @@ const MODALS = [
 		pageErrors.forEach((e) => console.log(`    ${e}`));
 	}
 
+	// SIP over TLS: certificate and key fields appear with a TLS port and
+	// browse the router's files; SRTP is offered only with the TLS transport.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/settings`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		const certSel = '#cbi-yunapbx-sip-tls_cert';
+		const hiddenBefore = !(await page.isVisible(certSel));
+		await page.fill('#widget\\.cbid\\.yunapbx\\.sip\\.sip_tls_port', '5061');
+		await page.locator('#widget\\.cbid\\.yunapbx\\.sip\\.sip_tls_port').dispatchEvent('change');
+		await page.waitForTimeout(500);
+		const shown = await page.isVisible(certSel) && await page.isVisible('#cbi-yunapbx-sip-tls_key');
+		let browsed = false;
+		if (shown) {
+			await page.click(`${certSel} button`);
+			browsed = !!(await page.waitForSelector(`${certSel} li:has-text("etc")`, { timeout: 5000 }).catch(() => null));
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/tls-settings.png`, fullPage: true });
+		}
+		let ok = hiddenBefore && shown && browsed;
+		let detail = `fields ${hiddenBefore ? 'hidden' : 'shown'} without TLS port, ${shown ? 'shown' : 'hidden'} with it, file browser ${browsed ? 'lists /etc' : 'failed'}`;
+
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		const edit = await page.$('.cbi-section-table-row .cbi-button-edit');
+		if (edit) {
+			await edit.click();
+			await page.waitForSelector('.modal', { timeout: 5000 }).catch(() => {});
+			await page.waitForTimeout(500);
+			await page.click('.modal [data-tab="media"]').catch(() => {});
+			const srtpRow = '.modal [data-name="srtp"], .modal [id$=".srtp"]';
+			const sel = await page.$('.modal select[id$=".transport"]');
+			const srtpBefore = await page.isVisible(srtpRow);
+			if (sel)
+				await sel.selectOption('tls');
+			await page.waitForTimeout(300);
+			const srtpAfter = await page.isVisible(srtpRow);
+			ok = ok && !!sel && !srtpBefore && srtpAfter;
+			detail += `, transport ${sel ? 'offered' : 'missing'}, SRTP ${srtpBefore ? 'shown' : 'hidden'} for UDP / ${srtpAfter ? 'shown' : 'hidden'} for TLS`;
+		}
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/tls (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	// Softphone set-up: account details and a QR code from qrencode.
 	{
 		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);
