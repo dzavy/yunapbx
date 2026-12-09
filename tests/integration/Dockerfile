@@ -20,6 +20,7 @@ RUN mkdir -p /var/lock /var/run && \
 COPY feed/yunapbx/files/yunapbx.config        /etc/config/yunapbx
 COPY feed/yunapbx/files/yunapbx.init          /etc/init.d/yunapbx
 COPY feed/yunapbx/files/yunapbx.uci-defaults  /etc/uci-defaults/90-yunapbx
+COPY feed/yunapbx/files/yunapbx.acme-hotplug  /etc/hotplug.d/acme/50-yunapbx
 COPY feed/yunapbx/src/sbin/yunapbx-gen        /usr/sbin/yunapbx-gen
 COPY feed/yunapbx/src/yunapbx-gen.uc          /usr/share/yunapbx/yunapbx-gen.uc
 COPY feed/yunapbx/src/ucode/yunapbx/          /usr/share/ucode/yunapbx/

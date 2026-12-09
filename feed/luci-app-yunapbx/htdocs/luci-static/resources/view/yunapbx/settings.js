@@ -110,9 +110,10 @@ return view.extend({
 			return f;
 		};
 		tlsFile('tls_cert', _('TLS certificate'),
-			_('An existing PEM certificate on the router, for example one issued by ACME. Getting and renewing the certificate is not done here; after it is renewed, run <code>yunapbx-gen apply</code> (for example from the renewal hook).'));
+			_('An existing PEM certificate on the router; the PBX does not obtain or renew it. Use OpenWrt\'s ACME client (package <code>acme</code>, <a href="%s">ACME certificates</a>): its certificates are in <code>/etc/ssl/acme/</code>, e.g. <code>&lt;domain&gt;.fullchain.crt</code>, and the PBX picks up renewals automatically. Certificates from elsewhere need <code>yunapbx-gen apply</code> after each renewal.')
+				.format(L.url('admin/services/acme')));
 		tlsFile('tls_key', _('TLS private key'),
-			_('The PEM private key for the certificate. The PBX keeps a copy that only Asterisk can read.'));
+			_('The PEM private key for the certificate, e.g. <code>/etc/ssl/acme/&lt;domain&gt;.key</code>. The PBX keeps a copy that only Asterisk can read.'));
 
 		o = s.option(form.Value, 'rtp_start', _('RTP port range start'));
 		o.datatype = 'range(1024,65535)';

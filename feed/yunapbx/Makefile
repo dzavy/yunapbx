@@ -81,6 +81,8 @@ define Package/yunapbx/install
 	$(INSTALL_CONF) ./files/yunapbx.config $(1)/etc/config/yunapbx
 	$(INSTALL_BIN) ./files/yunapbx.init $(1)/etc/init.d/yunapbx
 	$(INSTALL_BIN) ./files/yunapbx.uci-defaults $(1)/etc/uci-defaults/90-yunapbx
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/acme
+	$(INSTALL_DATA) ./files/yunapbx.acme-hotplug $(1)/etc/hotplug.d/acme/50-yunapbx
 
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/share/yunapbx
 	$(INSTALL_BIN) ./src/sbin/yunapbx-gen $(1)/usr/sbin/yunapbx-gen

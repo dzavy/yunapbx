@@ -98,11 +98,15 @@ reset
 st=$(call carol 202)
 expect "TLS phone calls bob" "$st" ANSWER
 
-# Renewal: new files at the same paths, apply, the transport uses them.
+# Renewal by OpenWrt's acme package: new files at the same paths, then its
+# hotplug event; our hook applies and the transport uses the new files.
 cp /etc/yunapbx-test/tls/renewed.crt /etc/yunapbx-test/tls/pbx.crt
 cp /etc/yunapbx-test/tls/renewed.key /etc/yunapbx-test/tls/pbx.key
 up_before=$(pbx 'core show uptime seconds' | sed -n 's/^System uptime: //p')
-yunapbx-gen apply > /tmp/e2e-apply.json
+ACTION=renewed hotplug-call acme
+cp /var/run/yunapbx/last_apply.json /tmp/e2e-apply.json 2>/dev/null
+logread | grep -q 'yunapbx: ACME certificate renewed: apply ok' && pass "ACME hotplug hook applies" \
+	|| fail "ACME hotplug hook applies" "$(logread | grep yunapbx | tail -3)"
 # Apply restarts Asterisk (no calls active): wait until it is back.
 sleep 3
 booted() { pbx 'core waitfullybooted' | grep -q 'fully booted'; }
