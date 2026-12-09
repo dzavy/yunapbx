@@ -40,7 +40,7 @@ Source material: the legacy PHP codebase in this repository (fork of Starfish PB
 
 ## 2. Packaging and architecture
 
-The project ships as two architecture-independent OpenWrt packages. They are published as a signed apk feed on GitHub Pages (built by CI from `master`) that routers add to `/etc/apk/repositories.d/`, usable as a source feed (`src-git`) for buildroots, and later proposed upstream.
+The project ships as two architecture-independent OpenWrt packages. They are published as a signed apk feed on GitHub Pages (built by CI from `master`) that routers add to `/etc/apk/repositories.d/`, usable as a source feed (`src-git`) for buildroots. Submitting the packages to the public OpenWrt feeds is not planned for now.
 
 | Package | Contents | Depends |
 |---|---|---|
@@ -52,7 +52,9 @@ The backend is usable without LuCI: edit `/etc/config/yunapbx` with `uci` and ru
 Optional modules are separate packages, so the base stays small:
 
 - `yunapbx-dongle`: chan_dongle support and SMS.
-- `yunapbx-recording`: needs storage, and optionally `lame`/`sox` for compression.
+- `yunapbx-recording`: call recording with MixMonitor, per phone (`record`: in, out or both). Recordings are WAV files in `<storage>/recordings/YYYY/MM/DD/`, never in RAM or flash; a nightly cron job deletes them after `recording.keep_days` (default 90). They are played from the call history.
+
+Each optional package installs a marker file in `/usr/share/yunapbx/modules/`; the generator renders a module's configuration only when its marker is present, and validation warns about settings for a module that is not installed.
 
 ### 2.1 Repository layout (new)
 
@@ -265,7 +267,28 @@ config trunk 'provider1'
     option inbound_dest   'ivr:main'
 ```
 
-**GSM dongles** (`yunapbx-dongle` only) use `config dongle '<name>'` with these options: `imei`, `name`, `inbound`, `inbound_dest`, `sms_dest` (an email address or a phone for SIP MESSAGE), `cid_normalize`. RSSI, operator and status are read live (§6) and never stored.
+**GSM dongles** (`yunapbx-dongle` only) are trunks with `mode 'dongle'`, so routes, emergency numbers and incoming destinations treat them like any trunk:
+
+```
+config trunk 'gsm'
+    option name           'GSM'
+    option mode           'dongle'
+    option imei           '358123456789012'   # chan_dongle finds the modem's ports by IMEI
+    option rxgain         '0'                 # -20..20
+    option txgain         '0'
+    option inbound        'dest'              # the DID is the SIM's number, if the network sends it
+    option inbound_dest   'phone:alice'
+    list   sms_email      'office@example.com'
+```
+
+- Calls go out with `Dial(Dongle/<trunk>/<number>)`. The network sets the caller ID, so the caller ID options do not apply. When the modem is missing, the route goes on to its next trunk.
+- Received SMS and USSD replies go to `sms`/`ussd` in `tr-<trunk>-in`. `/usr/libexec/yunapbx/sms-in` gets the text base64-encoded; only base64 and dial characters reach the shell. It runs as the asterisk user and cannot read UCI, so the generator writes its settings to `/var/etc/yunapbx/yunapbx-sms.json`.
+- Every message goes to `<storage or /etc/yunapbx>/sms/sms.log`: JSON lines, mode 0640, cut to the newest 500 lines once it reaches 256 KiB. SMS (not USSD) are also e-mailed to `sms_email` through the voicemail mailer.
+- The SMS page lists the log and sends SMS and USSD codes (`dongle sms` / `dongle ussd`, with the text as one quoted CLI argument).
+- Forwarding SMS to phones as SIP MESSAGE is not done yet.
+- RSSI, operator and status are read live (§6) and never stored.
+- Without the package, dongle trunks are disabled with a warning.
+- The package adds the asterisk user to group `dialout` (serial ports are `root:dialout 0660`) and restarts Asterisk.
 
 ### 3.6 Emergency numbers (legacy `EmergencyNumbers`)
 
@@ -492,7 +515,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
    - forward and DND badges;
    - edit in a modal with tabs (General / Media / Routing / Voicemail / Features);
    - bulk create;
-   - a "show credentials" button with QR code for softphones (v1.1).
+   - a "Softphone" button with the account details and a QR code (Grandstream Wave account XML, or a `sip:user:password@host:port` address).
 3. **Trunks:** SIP trunks with live registration and latency, and dongles (with the module) with RSSI and operator.
 4. **Outgoing rules:** a sortable grid of routes, plus emergency numbers and CID mapping.
 5. **Incoming:** caller rules (sortable), DIDs and time switches.
@@ -610,6 +633,8 @@ This replaces the legacy hard-coded UK macro (`0044`).
 
 - **Backend:** Asterisk writes CDRs with `cdr_custom` to CSV at `<storage>/cdr/Master.csv`. If the target build has the module, `cdr_sqlite3_custom` is an option instead. CEL is **not** used in v1.
 - **Required fields:** `start`, `answer`, `end`, `duration`, `billsec`, `src`, `dst`, `channel`, `dstchannel`, `disposition`, `uniqueid`, `linkedid`, `${YUNA_DIR}`, and the trunk name.
+- **Trunks:** `yuna_trunk` is the trunk the call used last. `yuna_in_trunk` is the trunk it came in on. They differ for a call that came in on one trunk and was forwarded out on another (e.g. a GSM call sent to an `external:` destination). The call history shows these as "Forwarded", with both trunks.
+- **Format changes:** columns are only ever appended, so lines written before a change still parse; their missing fields read as empty.
 - **Reading:** rpcd `calls` reads the file in reverse, then filters and paginates.
 - **Rotation:** monthly, done by a cron entry the package installs. Keep N months; the default is 12.
 - **No storage:** with no storage configured, CDR goes to `/tmp` with a 1 MB cap, and LuCI shows a "history is volatile" warning.
@@ -647,11 +672,12 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
    - inbound contexts can never reach routes (§5.1), and tests check this;
    - an optional PIN per route (for international routes);
    - a limit on concurrent outbound calls per phone (`GROUP_COUNT`) and globally;
-   - (v1.1) a ban on repeated SIP auth failures, by feeding Asterisk security events into an nftables set.
+   - Banning addresses after repeated SIP authentication failures is out of scope: that is the router's job, done with OpenWrt's own firewall tools as for any other service.
 5. **File handling:**
    - The rpcd file methods accept only temporary files from `cgi-upload` and names generated by the server.
    - They never build paths from user input outside the YunaPBX storage folders.
    - They check file content with `sox`/`file` before conversion.
+   - Playback in the browser never exposes the media folders through the ACL: they belong to the asterisk user, and cgi-download follows symbolic links. rpcd `media_fetch` checks the file (strict name, real path inside the folder, regular file) and copies it to a root-only folder, `/tmp/yunapbx-download`, which is the only path the ACL lets LuCI read.
 6. **ACL:** a read-only ACL group (`luci-app-yunapbx-ro`) for status pages, and a read-write group for configuration.
 
 ---
@@ -717,9 +743,7 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 **Phase 3:**
 - `yunapbx-dongle` (incl. SMS);
 - `yunapbx-recording`;
-- softphone QR;
-- the fail2ban-style ban;
-- submit packages to the OpenWrt telephony and LuCI feeds.
+- softphone QR.
 
 **Phase 1 is done when:**
 - on a fresh OpenWrt image with USB storage, everything is configured only through LuCI;
@@ -761,7 +785,7 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 | `FC_CallMonitor*` | `can_spy` + `*69` | off by default |
 | `Groups`, `Templates*` | `phone_defaults` | stamp-on-create |
 | `SipProviders*` | `config trunk` | |
-| `Dongles*` | `config dongle` | module |
+| `Dongles*` | `config trunk` with `mode 'dongle'` | module |
 | `OutgoingRules`, `*_Rules` | `config route` + `phone.route` list | |
 | `OutgoingCIDRules` | `phone.outbound_cid`, `config cid_map` | |
 | `EmergencyNumbers` | `config emergency` | |

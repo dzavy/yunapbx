@@ -9,7 +9,7 @@ rx() { asterisk -rx "$1" 2>&1; }
 
 # The container has no network: let Asterisk's own-address lookups (host
 # name, A.ROOT-SERVERS.NET) fail fast instead of waiting for DNS timeouts.
-echo "127.0.0.1 $(hostname) A.ROOT-SERVERS.NET" >> /etc/hosts
+echo "127.0.0.1 $(cat /proc/sys/kernel/hostname) A.ROOT-SERVERS.NET" >> /etc/hosts
 
 # 1. Package install step: first-boot setup (no Asterisk running yet).
 sh /etc/uci-defaults/90-yunapbx
@@ -22,8 +22,11 @@ fi
 
 # 2. Start Asterisk with the generated configuration. (On a router the
 #    asterisk init script creates these directories; there is no procd here.)
-mkdir -p /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk
-asterisk
+#    Like the init script, run it as the asterisk user.
+for d in /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk; do
+	mkdir -p $d && chown asterisk:asterisk $d
+done
+asterisk -U asterisk
 i=0
 until rx 'core waitfullybooted' | grep -q 'fully booted'; do
 	i=$((i + 1))

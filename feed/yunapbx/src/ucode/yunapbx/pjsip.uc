@@ -5,7 +5,7 @@
 'use strict';
 
 import { section, file, yesno } from 'yunapbx.conf';
-import { outbound_cid } from 'yunapbx.model';
+import { outbound_cid, recording } from 'yunapbx.model';
 
 function transport(m, net) {
 	let sip = m.sip;
@@ -56,6 +56,8 @@ function phone_blocks(m, ph) {
 		[ 'set_var', `YUNA_FWD=${ph.allow_forward ? 1 : 0}` ],
 		[ 'set_var', `YUNA_DND=${ph.allow_dnd ? 1 : 0}` ],
 		[ 'set_var', `YUNA_REC=${ph.allow_record ? 1 : 0}` ],
+		// Records its outgoing calls (checked on the caller's channel).
+		recording(m) && (ph.number in recording(m).out) ? [ 'set_var', 'YUNA_RECOUT=1' ] : null,
 	];
 
 	return [
@@ -163,7 +165,7 @@ export function render_pjsip(m, net) {
 		if (ph.enabled)
 			push(blocks, ...phone_blocks(m, ph));
 	for (let t in m.trunk)
-		if (t.enabled)
+		if (t.enabled && t.mode != 'dongle')
 			push(blocks, ...trunk_blocks(m, t));
 	return file(blocks);
 };

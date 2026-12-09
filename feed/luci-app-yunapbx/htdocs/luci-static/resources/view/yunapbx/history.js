@@ -50,22 +50,32 @@ return view.extend({
 				E('th', { 'class': 'th' }, _('To')),
 				E('th', { 'class': 'th' }, _('Trunk')),
 				E('th', { 'class': 'th' }, _('Result')),
-				E('th', { 'class': 'th' }, _('Duration'))
+				E('th', { 'class': 'th' }, _('Duration')),
+				E('th', { 'class': 'th' })
 			])
 		]);
 
-		rows.forEach(function(c) {
+		rows.forEach(L.bind(function(c) {
 			var to = (c.yuna_dir == 'in' && c.yuna_did) ? c.yuna_did : c.dst;
+			// Came in on one trunk and went out on another: forwarded.
+			var fwd = c.yuna_in_trunk && c.yuna_trunk && c.yuna_in_trunk != c.yuna_trunk;
 			table.appendChild(E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td' }, c.start),
-				E('td', { 'class': 'td' }, DIRECTIONS[c.yuna_dir] || c.yuna_dir),
+				E('td', { 'class': 'td' }, fwd ? _('Forwarded') : (DIRECTIONS[c.yuna_dir] || c.yuna_dir)),
 				E('td', { 'class': 'td', 'title': c.clid }, c.src),
 				E('td', { 'class': 'td' }, to),
-				E('td', { 'class': 'td' }, c.yuna_trunk || '-'),
+				E('td', { 'class': 'td' }, fwd ? '%s → %s'.format(c.yuna_in_trunk, c.yuna_trunk) : (c.yuna_trunk || c.yuna_in_trunk || '-')),
 				E('td', { 'class': 'td' }, c.disposition),
-				E('td', { 'class': 'td' }, c.billsec ? '%d:%02d'.format(Math.floor(c.billsec / 60), c.billsec % 60) : '-')
+				E('td', { 'class': 'td' }, c.billsec ? '%d:%02d'.format(Math.floor(c.billsec / 60), c.billsec % 60) : '-'),
+				E('td', { 'class': 'td' }, c.recording ? E('button', {
+					'class': 'btn cbi-button-action',
+					'title': _('Play the recording'),
+					'click': ui.createHandlerFn(this, function() {
+						return common.playMedia('recording', c.yuna_rec, _('Call from %s to %s, %s').format(c.src, to, c.start));
+					})
+				}, _('Play')) : '')
 			]));
-		});
+		}, this));
 
 		if (!rows.length)
 			table.appendChild(E('tr', { 'class': 'tr placeholder' }, E('td', { 'class': 'td' }, E('em', {}, _('No calls')))));
@@ -98,7 +108,7 @@ return view.extend({
 			}, this));
 		}, this);
 		return step(0).then(function(rows) {
-			var cols = [ 'start', 'answer', 'end', 'yuna_dir', 'src', 'clid', 'dst', 'yuna_did', 'yuna_trunk', 'disposition', 'duration', 'billsec' ];
+			var cols = [ 'start', 'answer', 'end', 'yuna_dir', 'src', 'clid', 'dst', 'yuna_did', 'yuna_in_trunk', 'yuna_trunk', 'disposition', 'duration', 'billsec', 'yuna_rec' ];
 			var lines = [ cols.join(',') ].concat(rows.map(function(c) {
 				return cols.map(function(k) { return csvCell(c[k]); }).join(',');
 			}));

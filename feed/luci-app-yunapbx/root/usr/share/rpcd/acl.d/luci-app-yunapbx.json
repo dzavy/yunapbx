@@ -35,12 +35,18 @@
 					"sounds",
 					"system_sounds",
 					"moh_list",
-					"log_tail"
+					"log_tail",
+					"sms_list"
 				]
 			},
 			"uci": [
 				"yunapbx"
-			]
+			],
+			"file": {
+				"/tmp/yunapbx-download/*": [
+					"read"
+				]
+			}
 		},
 		"write": {
 			"ubus": {
@@ -54,7 +60,10 @@
 					"moh_delete",
 					"test_call",
 					"sip_debug",
-					"test_email"
+					"test_email",
+					"media_fetch",
+					"phone_credentials",
+					"sms_send"
 				]
 			},
 			"uci": [

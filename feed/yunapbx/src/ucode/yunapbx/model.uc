@@ -57,6 +57,25 @@ export function sound_path(m, ref) {
 	return `${sound_dir(m)}/${ref}`;
 };
 
+function records(ph, dir) {
+	return ph.record == dir || ph.record == 'both';
+}
+
+// Call recording, when the yunapbx-recording package is installed, storage
+// is set (recordings never go to RAM or flash) and a phone records:
+// { dir, in: [ numbers ], out: [ numbers ] }; else null.
+export function recording(m) {
+	if (!m.modules?.recording || m.settings.storage == null)
+		return null;
+	let phones = enabled(m.phone);
+	let r = {
+		dir: `${m.settings.storage}/recordings`,
+		in:  map(filter(phones, (p) => records(p, 'in')), (p) => p.number),
+		out: map(filter(phones, (p) => records(p, 'out')), (p) => p.number),
+	};
+	return (length(r.in) || length(r.out)) ? r : null;
+};
+
 // Music on hold classes: "default" always, plus every moh section.
 export function moh_classes(m) {
 	let out = [ { '.name': 'default', random: false } ];

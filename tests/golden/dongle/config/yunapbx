@@ -1,0 +1,59 @@
+# Optional packages installed (tests/golden/dongle/modules): GSM dongles.
+config settings 'settings'
+	option country_code '420'
+	option storage '/mnt/usb/pbx'
+
+config smtp 'smtp'
+	option host 'mail.example.com'
+	option from 'pbx@example.com'
+
+config phone 'alice'
+	option number '201'
+	option name 'Alice'
+	option secret 'Xk9pQ2mZ7vLwT4'
+	option vm_pin '4711'
+	list route 'mobile'
+	list route 'national'
+
+config trunk 'prov'
+	option name 'Provider'
+	option host 'sip.example.com'
+	option username '420222333444'
+	option secret 'tRunk-Secret1'
+	option inbound_dest 'phone:alice'
+
+config trunk 'gsm'
+	option name 'GSM'
+	option mode 'dongle'
+	option imei '358123456789012'
+	option txgain '-3'
+	option inbound 'dest'
+	option inbound_dest 'phone:alice'
+	list sms_email 'office@example.com'
+	list sms_email 'boss@example.com'
+
+# Disabled: not in dongle.conf, not dialled.
+config trunk 'gsm2'
+	option name 'Spare SIM'
+	option mode 'dongle'
+	option enabled '0'
+	option imei '358123456789013'
+
+config emergency
+	option number '112'
+	option trunk 'gsm'
+
+config route 'mobile'
+	option name 'Mobile'
+	option prefix '7'
+	option min_len '8'
+	option max_len '8'
+	list trunk 'gsm'
+	list trunk 'prov'
+
+config route 'national'
+	option name 'National'
+	option prefix '0'
+	option min_len '9'
+	option max_len '9'
+	list trunk 'prov'

@@ -186,9 +186,24 @@ function check_ivrs(model, err) {
 	}
 }
 
-function check_trunks(model, err) {
+function check_trunks(model, err, warn) {
+	let imeis = {};
 	for (let t in model.trunk) {
 		let n = t['.name'];
+		if (t.mode == 'dongle') {
+			if (t.imei == null)
+				err(n, 'imei', 'is required for a GSM dongle');
+			else if (imeis[t.imei])
+				err(n, 'imei', `is already used by trunk "${imeis[t.imei]}"`);
+			else
+				imeis[t.imei] = n;
+			if (!model.modules?.dongle && t.enabled) {
+				warn(n, 'mode', 'the yunapbx-dongle package is not installed; trunk disabled');
+				t.enabled = false;
+			}
+		}
+		else if (t.host == null)
+			err(n, 'host', 'is required');
 		if (t.mode == 'register') {
 			if (t.username == null)
 				err(n, 'username', 'is required in register mode');
@@ -362,10 +377,16 @@ export function semantic_checks(model, err, warn) {
 	check_numbers(model, err);
 	check_ringgroups(model, err, warn);
 	check_ivrs(model, err);
-	check_trunks(model, err);
+	check_trunks(model, err, warn);
 	check_routes(model, err);
 	check_inbound(model, err);
 	check_dests(model, err);
+
+	let recorders = filter(model.phone, (p) => p.record != null && p.record != '0');
+	if (length(recorders) && !model.modules?.recording)
+		warn(recorders[0]['.name'], 'record', 'the yunapbx-recording package is not installed; calls are not recorded');
+	else if (length(recorders) && model.settings.storage == null)
+		warn('settings', 'storage', 'call recording needs storage; calls are not recorded');
 
 	if (!length(model.trunk) && length(model.route))
 		warn('route', null, 'routes have no trunk to use');

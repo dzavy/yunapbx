@@ -10,7 +10,7 @@
 // Option fields: check, type ('int'|'bool'|string), list, default, required.
 'use strict';
 
-import { check, uint, oneof } from 'yunapbx.checks';
+import { check, uint, oneof, re } from 'yunapbx.checks';
 import { check_interval } from 'yunapbx.timeframe';
 
 const C = check;
@@ -42,6 +42,15 @@ export const SCHEMA = {
 			rtp_end:          { check: C.rtp_port, type: 'int', default: '10200' },
 			// Only needed when the router itself is behind another NAT.
 			external_address: { check: C.host },
+		},
+	},
+
+	// Call recording (yunapbx-recording, spec 2): files are kept in
+	// <storage>/recordings/YYYY/MM/DD and deleted after keep_days (0 = never).
+	recording: {
+		singleton: true,
+		options: {
+			keep_days: { check: uint(0, 3650), type: 'int', default: '90' },
 		},
 	},
 
@@ -104,6 +113,9 @@ export const SCHEMA = {
 			allow_dnd:     { check: C.bool, type: 'bool', default: '1' },
 			// May record sounds with *55<n>.
 			allow_record:  { check: C.bool, type: 'bool', default: '0' },
+			// Call recording (yunapbx-recording): calls to the phone (in),
+			// from it (out) or both; '0' or empty = off.
+			record:        { check: oneof('0', 'in', 'out', 'both') },
 		},
 	},
 
@@ -112,8 +124,10 @@ export const SCHEMA = {
 		options: {
 			enabled:        { check: C.bool, type: 'bool', default: '1' },
 			name:           { check: C.label, required: true },
-			mode:           { check: oneof('register', 'ip'), default: 'register' },
-			host:           { check: C.host, required: true },
+			// dongle: a GSM USB modem (yunapbx-dongle), found by its IMEI.
+			mode:           { check: oneof('register', 'ip', 'dongle'), default: 'register' },
+			// Required for register and ip (semantic.uc).
+			host:           { check: C.host },
 			port:           { check: C.port, type: 'int', default: '5060' },
 			outbound_proxy: { check: C.host },
 			username:       { check: C.username },
@@ -134,6 +148,12 @@ export const SCHEMA = {
 			cid_normalize:  { check: C.bool, type: 'bool', default: '1' },
 			inbound:        { check: oneof('did', 'dest'), default: 'did' },
 			inbound_dest:   { check: C.dest },
+			// mode dongle
+			imei:           { check: re(/^[0-9]{15}$/, 'must be 15 digits') },
+			rxgain:         { check: re(/^-?([0-9]|1[0-9]|20)$/, 'must be between -20 and 20'), type: 'int', default: '0' },
+			txgain:         { check: re(/^-?([0-9]|1[0-9]|20)$/, 'must be between -20 and 20'), type: 'int', default: '0' },
+			// Received SMS are e-mailed here.
+			sms_email:      { check: C.email, list: true },
 		},
 	},
 

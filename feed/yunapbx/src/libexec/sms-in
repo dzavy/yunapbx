@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Called by the dialplan (yuna-sms-in) as the asterisk user for each SMS or
+# USSD reply a dongle receives: sms-in <trunk> <sms|ussd> <from> <base64>
+exec /usr/bin/ucode -S -e '
+import { receive } from "yunapbx.dongle";
+let r = receive(null, ARGV[0], ARGV[1], ARGV[2], ARGV[3]);
+if (r.error)
+	warn(`sms-in: ${r.error}\n`);
+exit(r.error ? 1 : 0);
+' -- "$@"

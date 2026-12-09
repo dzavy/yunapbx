@@ -3,7 +3,7 @@
 #
 # First-boot / install setup for YunaPBX. Runs once from /etc/uci-defaults.
 
-MANAGED="pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf"
+MANAGED="pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf dongle.conf"
 ASTDIR=/etc/asterisk
 LIVE=/var/etc/yunapbx
 
@@ -33,6 +33,11 @@ fi
 if ! uci -q get yunapbx.parking >/dev/null; then
 	uci -q set yunapbx.parking=parking
 	uci -q set yunapbx.parking.enabled=0
+	uci -q commit yunapbx
+fi
+if ! uci -q get yunapbx.recording >/dev/null; then
+	uci -q set yunapbx.recording=recording
+	uci -q set yunapbx.recording.keep_days=90
 	uci -q commit yunapbx
 fi
 

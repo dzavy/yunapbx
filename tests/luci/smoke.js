@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://127.0.0.1:8080';
 const outDir = process.argv[3] || null;
 const PAGES = [ 'overview', 'phones', 'trunks', 'groups', 'outgoing', 'incoming', 'ivr', 'ivr?menu=main',
-	'timeframes', 'sounds', 'history', 'settings', 'diagnostics' ];
+	'timeframes', 'sounds', 'history', 'settings', 'diagnostics', 'sms' ];
 // Editor modals: [ name, page, row selector ].
 const MODALS = [
 	[ 'phone-editor', 'phones', '.cbi-section-table-row .cbi-button-edit' ],
@@ -71,7 +71,86 @@ const MODALS = [
 			await page.screenshot({ path: `${outDir}/${name}.png` });
 	}
 
+	// GSM modem trunk: modem fields instead of the SIP ones; received SMS listed.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/trunks`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		let ok = false, detail = 'no edit button for the gsm trunk';
+		const edit = await page.$('tr[data-sid="gsm"] .cbi-button-edit');
+		if (edit) {
+			await edit.click();
+			await page.waitForSelector('.modal', { timeout: 5000 }).catch(() => {});
+			await page.waitForTimeout(1000);
+			const imei = await page.$('.modal #widget\\.cbid\\.yunapbx\\.gsm\\.imei');
+			const host = await page.isVisible('.modal #widget\\.cbid\\.yunapbx\\.gsm\\.host');
+			ok = !!imei && !host;
+			detail = `IMEI ${imei ? 'shown' : 'missing'}, server ${host ? 'shown' : 'hidden'}`;
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/dongle-editor.png` });
+		}
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/sms`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		const listed = await page.$('#yunapbx-sms-table td:text-is("Hello from GSM")');
+		ok = ok && !!listed;
+		detail += `, SMS ${listed ? 'listed' : 'not listed'}`;
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/dongle (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
+	// Softphone set-up: account details and a QR code from qrencode.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		const btn = await page.$('.cbi-section-table-row button:has-text("Softphone")');
+		let ok = false, detail = 'no Softphone button';
+		if (btn) {
+			await btn.click();
+			const img = await page.waitForSelector('.modal img[src^="data:image/svg+xml"]', { timeout: 5000 }).catch(() => null);
+			const pw = await page.$('.modal code:text-matches("^[A-Za-z0-9._~+-]{12,}$")');
+			ok = !!img && !!pw;
+			detail = `QR ${img ? 'shown' : 'missing'}, password ${pw ? 'shown' : 'missing'}`;
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/softphone.png` });
+		}
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/softphone (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
+	// Play a sound: rpcd copies it, LuCI downloads it into an audio player.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/sounds`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		const play = await page.$('xpath=//tr[.//strong[text()="welcome"]]//button[text()="Play"]');
+		let ok = false, detail = 'no Play button for "welcome"';
+		if (play) {
+			await play.click();
+			const audio = await page.waitForSelector('.modal audio', { timeout: 5000 }).catch(() => null);
+			const src = audio ? await audio.getAttribute('src') : null;
+			const size = src ? await page.evaluate((u) => fetch(u).then((r) => r.blob()).then((b) => b.size), src) : 0;
+			ok = size > 1000;
+			detail = `audio ${src ? 'loaded' : 'missing'}, ${size} bytes`;
+		}
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/sound-playback (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	await browser.close();
-	console.log(`\n${PAGES.length + MODALS.length - failed} passed, ${failed} failed`);
+	console.log(`\n${PAGES.length + MODALS.length + 3 - failed} passed, ${failed} failed`);
 	process.exit(failed ? 1 : 0);
 })();

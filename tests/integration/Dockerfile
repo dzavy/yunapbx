@@ -5,12 +5,13 @@
 ARG OPENWRT_IMAGE=openwrt/rootfs:x86-64-openwrt-25.12
 FROM ${OPENWRT_IMAGE}
 
-# Install exactly the dependencies the package declares, so a dependency
-# missing from the Makefile fails these tests instead of a router.
+# Install exactly the dependencies the packages declare (yunapbx and its
+# optional yunapbx-* packages), so a dependency missing from the Makefile
+# fails these tests instead of a router.
 COPY feed/yunapbx/Makefile /tmp/yunapbx.Makefile
 RUN mkdir -p /var/lock /var/run && \
-    PKGS=$(sed -n '/^define Package\/yunapbx$/,/^endef/p' /tmp/yunapbx.Makefile \
-        | tr ' \t\\' '\n\n\n' | sed -n 's/^+//p') && \
+    PKGS=$(sed -n '/^define Package\/yunapbx\(-[a-z]*\)\{0,1\}$/,/^endef/p' /tmp/yunapbx.Makefile \
+        | tr ' \t\\' '\n\n\n' | sed -n 's/^+//p' | grep -vx yunapbx | sort -u) && \
     [ -n "$PKGS" ] && echo "package dependencies:" $PKGS && \
     TEST_PKGS="asterisk-res-clioriginate asterisk-app-milliwatt" && \
     apk update && apk add $PKGS $TEST_PKGS && rm /tmp/yunapbx.Makefile
@@ -23,11 +24,17 @@ COPY feed/yunapbx/src/sbin/yunapbx-gen        /usr/sbin/yunapbx-gen
 COPY feed/yunapbx/src/yunapbx-gen.uc          /usr/share/yunapbx/yunapbx-gen.uc
 COPY feed/yunapbx/src/ucode/yunapbx/          /usr/share/ucode/yunapbx/
 COPY tests/integration/run-in-container.sh    /usr/local/bin/run-tests
+# What yunapbx-recording and yunapbx-dongle install besides their
+# dependencies; the dongle's uci-defaults puts asterisk in group dialout.
+COPY feed/yunapbx/src/libexec/sms-in          /usr/libexec/yunapbx/sms-in
+RUN mkdir -p /usr/share/yunapbx/modules && \
+    touch /usr/share/yunapbx/modules/recording /usr/share/yunapbx/modules/dongle && \
+    . /lib/functions.sh && group_add_user dialout asterisk
 COPY tests/golden/pbx/config/yunapbx          /usr/local/share/yunapbx-test/pbx.uci
 COPY tests/integration/e2e.uci                /usr/local/share/yunapbx-test/e2e.uci
 COPY tests/integration/e2e.sh                 /usr/local/bin/e2e
 COPY tests/integration/peer/                  /etc/peer/
 
-RUN chmod 0755 /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
+RUN chmod 0755 /usr/libexec/yunapbx/sms-in /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
 
 CMD ["/bin/sh", "/usr/local/bin/run-tests"]

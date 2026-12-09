@@ -14,6 +14,8 @@ import * as live from 'yunapbx.live';
 import { history } from 'yunapbx.cdr';
 import * as media from 'yunapbx.media';
 import * as diag from 'yunapbx.diag';
+import { credentials } from 'yunapbx.softphone';
+import * as dongle from 'yunapbx.dongle';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -61,6 +63,8 @@ const methods = {
 		call: function() {
 			return {
 				asterisk: asterisk.status(gen.DEFAULTS.asterisk),
+				// Optional packages installed: { recording: true, ... }
+				modules: gen.modules(gen.DEFAULTS),
 				storage: storage_status(),
 				// Detected from Network -> Interfaces / Firewall.
 				network: gather_netinfo(),
@@ -121,7 +125,12 @@ const methods = {
 		args: { limit: 100, offset: 0, search: 'search', direction: 'direction' },
 		call: function(req) {
 			let a = req.args ?? {};
-			return history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
+			let h = history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
+			// Mark rows whose recording file still exists.
+			let have = media.existing_recordings(null, filter(map(h.rows, (r) => r.yuna_rec), (x) => x));
+			for (let r in h.rows)
+				r.recording = !!have[r.yuna_rec];
+			return h;
 		}
 	},
 
@@ -151,6 +160,15 @@ const methods = {
 		args: { name: 'name' },
 		call: function(req) {
 			return media.sound_delete(null, req.args?.name);
+		}
+	},
+
+	// Copy a sound, music on hold file or recording to where LuCI may
+	// download it (media.fetch explains why).
+	media_fetch: {
+		args: { kind: 'kind', name: 'name' },
+		call: function(req) {
+			return media.fetch(null, req.args?.kind, req.args?.name);
 		}
 	},
 
@@ -204,6 +222,42 @@ const methods = {
 		args: { to: 'to' },
 		call: function(req) {
 			return diag.test_email(null, gen.model(), req.args?.to);
+		}
+	},
+
+	// Account details and QR code for a softphone. host: the router's
+	// address as the admin's browser reaches it.
+	phone_credentials: {
+		args: { name: 'name', host: 'host', format: 'format' },
+		call: function(req) {
+			let a = req.args ?? {};
+			return credentials(gen.model(), a.name, a.host, a.format);
+		}
+	},
+
+	// --- GSM dongles (yunapbx-dongle) -----------------------------------------
+	// Received and sent SMS / USSD, newest first.
+	sms_list: {
+		args: { trunk: 'trunk', limit: 200 },
+		call: function(req) {
+			let m = gen.model();
+			if (!m)
+				return { error: 'The configuration is invalid; apply it first' };
+			let a = req.args ?? {};
+			let limit = (type(a.limit) == 'int' && a.limit > 0 && a.limit <= 1000) ? a.limit : 200;
+			return { messages: dongle.log_read(`${dongle.sms_dir(m)}/sms.log`, limit, a.trunk) };
+		}
+	},
+
+	// kind "sms": number + text; kind "ussd": text is the code.
+	sms_send: {
+		args: { trunk: 'trunk', kind: 'kind', number: 'number', text: 'text' },
+		call: function(req) {
+			let m = gen.model();
+			if (!m)
+				return { error: 'The configuration is invalid; apply it first' };
+			let a = req.args ?? {};
+			return dongle.send(m, { bin: gen.DEFAULTS.asterisk }, a.kind, a.trunk, a.number, a.text);
 		}
 	},
 

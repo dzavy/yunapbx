@@ -18,6 +18,8 @@
 //   conf-<c>            conference room (ConfBridge), with PIN check
 //   ivr-<i>             IVR menu (ivr.uc)
 //   yuna-park           parking slots, filled in by res_parking
+//   yuna-rec            start call recording (yunapbx-recording)
+//   yuna-sms-in         received SMS / USSD from a dongle (yunapbx-dongle)
 //
 // Everything that comes from the network (caller ID, DID) is filtered to
 // dial characters before it is used in an expression.
@@ -26,9 +28,10 @@
 import { section, file, exten } from 'yunapbx.conf';
 import { parse_interval, interval_lines } from 'yunapbx.timeframe';
 import { resolve } from 'yunapbx.dest';
-import { by_name, enabled, outbound_cid, trunks_preferring, sound_dir } from 'yunapbx.model';
+import { by_name, enabled, outbound_cid, trunks_preferring, sound_dir, recording } from 'yunapbx.model';
 import { RG_EMPTY } from 'yunapbx.apps';
 import { ivr_contexts } from 'yunapbx.ivr';
+import { dongles } from 'yunapbx.dongle';
 
 const DIAL_CHARS = '0123456789*#+';
 
@@ -45,18 +48,56 @@ function cid_expr(t, route_cid) {
 	return '${YUNA_OUTCID}';
 }
 
+// Call recording hooks (yuna-rec). YUNA_RECOUT is set on the channels of
+// phones that record their outgoing calls, YUNA_RECIN_<number> (a global)
+// for phones that record calls to them.
+const REC_OUT = 'ExecIf($[0${YUNA_RECOUT}]?Gosub(yuna-rec,s,1(${num})))';
+const REC_RING = 'ExecIf($[0${YUNA_RECOUT} | 0${YUNA_RECIN_${num}}]?Gosub(yuna-rec,s,1(${num})))';
+
+function ctx_rec(rec) {
+	return section('yuna-rec', [
+		'; Record this call, once per channel; MixMonitor (b) only writes while',
+		'; the call is connected. ARG1: the number called.',
+		...exten('s', [
+			'GotoIf($["${YUNA_RECFILE}" != ""]?done)',
+			// Never write to the root file system if the disk is not mounted.
+			`GotoIf($[\${STAT(d,${rec.dir})}]?:done)`,
+			'Set(YUNA_RECFILE=${STRFTIME(${EPOCH},,%Y/%m/%d/%H%M%S)}-${FILTER(' + DIAL_CHARS + ',${CALLERID(num)})}-${FILTER(' + DIAL_CHARS + ',${ARG1})}-${UNIQUEID}.wav)',
+			'Set(CDR(yuna_rec)=${YUNA_RECFILE})',
+			`MixMonitor(${rec.dir}/\${YUNA_RECFILE},b)`,
+			[ 'done', 'Return()' ],
+		]),
+	]);
+}
+
 // Dial ${num} through each trunk in turn; try the next one only if the
 // trunk is unavailable. Jumps to label 'done' after a real attempt.
-function dial_trunks(trunks, route_cid) {
+// rec: record when the calling phone records its outgoing calls.
+function dial_trunks(trunks, route_cid, rec) {
 	let out = [];
+	if (rec)
+		push(out, REC_OUT);
 	for (let t in trunks) {
 		push(out, `Set(CDR(yuna_trunk)=${t['.name']})`);
-		push(out, `Dial(PJSIP/\${num}@trunk-${t['.name']},,b(yuna-predial^s^1(${cid_expr(t, route_cid)},${t.cid_name ?? ''})))`);
+		if (t.mode == 'dongle')
+			// The network sets the caller ID of a SIM.
+			push(out, `Dial(Dongle/${t['.name']}/\${num})`);
+		else
+			push(out, `Dial(PJSIP/\${num}@trunk-${t['.name']},,b(yuna-predial^s^1(${cid_expr(t, route_cid)},${t.cid_name ?? ''})))`);
 		push(out, 'GotoIf($["${DIALSTATUS}" != "CHANUNAVAIL" & "${DIALSTATUS}" != "CONGESTION"]?done)');
 	}
 	push(out, 'Congestion(5)');
 	push(out, [ 'done', 'Return()' ]);
 	return out;
+}
+
+// Received SMS and USSD replies: ARG1 trunk, ARG2 sms|ussd, ARG3 the text
+// in base64. Only base64 and dial characters reach the shell.
+function ctx_sms_in() {
+	return section('yuna-sms-in', exten('s', [
+		`System(/usr/libexec/yunapbx/sms-in \${ARG1} \${ARG2} "\${FILTER(${DIAL_CHARS},\${CALLERID(num)})}" \${FILTER(A-Za-z0-9+/=,\${ARG3})})`,
+		'Return()',
+	]));
 }
 
 function ctx_predial() {
@@ -90,7 +131,7 @@ function ctx_emergency(m) {
 		push(blocks, section(ctx(p), exten('s', [
 			'Set(LOCAL(num)=${ARG1})',
 			'Set(CDR(yuna_dir)=out)',
-			...dial_trunks(trunks_preferring(m, p), null),
+			...dial_trunks(trunks_preferring(m, p), null, recording(m) != null),
 		])));
 	return blocks;
 }
@@ -122,7 +163,7 @@ function ctx_routes(m) {
 			`Set(LOCAL(num)=${r.prepend ?? ''}\${ARG1:${r.strip}})`,
 			'Set(CDR(yuna_dir)=out)',
 			r.pin ? `Authenticate(${r.pin})` : null,
-			...dial_trunks(trunks, r.cid_number),
+			...dial_trunks(trunks, r.cid_number, recording(m) != null),
 		])));
 	}
 
@@ -188,6 +229,7 @@ function ctx_ringgroups(m) {
 			'; Queue members are Local channels into here, so DND applies.',
 			...exten('_X.', [
 				'GotoIf($[${DB_EXISTS(YUNA/dnd/${EXTEN})}]?dnd)',
+				recording(m) ? 'ExecIf($[0${YUNA_RECIN_${EXTEN}}]?Gosub(yuna-rec,s,1(${EXTEN})))' : null,
 				'Dial(PJSIP/${EXTEN})',
 				'Hangup()',
 				[ 'dnd', 'Busy(5)' ],
@@ -244,7 +286,7 @@ function ctx_conferences(m) {
 	return blocks;
 }
 
-function ctx_ring() {
+function ctx_ring(m) {
 	return section('yuna-ring', [
 		'; ARG1: extension, ARG2: ring timeout, ARG3: voicemail (1/0),',
 		'; ARG4: phone, ARG5: its outbound caller ID (for forwards).',
@@ -253,6 +295,7 @@ function ctx_ring() {
 			'Set(LOCAL(num)=${ARG1})',
 			'GotoIf($[${DB_EXISTS(YUNA/dnd/${num})}]?dnd)',
 			'GotoIf($[${DB_EXISTS(YUNA/cfu/${num})}]?fwd)',
+			recording(m) ? REC_RING : null,
 			'Dial(PJSIP/${num},${ARG2})',
 			'GotoIf($["${DIALSTATUS}" = "BUSY"]?busy)',
 			'GotoIf($[${DB_EXISTS(YUNA/cfna/${num})}]?fwd)',
@@ -440,20 +483,27 @@ function trunk_contexts(m, t) {
 	// The DID is the request URI user part; calls to our registration
 	// contact arrive as "s", so then take it from the To header instead.
 	let in_apps = [ 'Set(YUNA_DID=${FILTER(0123456789,${EXTEN})})', `Goto(tr-${n}-main,s,1)` ];
+	let dongle = (t.mode == 'dongle');
 	push(blocks, section(`tr-${n}-in`, [
 		...exten('_X!', in_apps),
 		...exten('_+!', in_apps),
 		...exten('s', in_apps),
+		// chan_dongle delivers received SMS and USSD replies here.
+		...(dongle ? exten('sms', [ `Gosub(yuna-sms-in,s,1(${n},sms,\${SMS_BASE64}))`, 'Hangup()' ]) : []),
+		...(dongle ? exten('ussd', [ `Gosub(yuna-sms-in,s,1(${n},ussd,\${USSD_BASE64}))`, 'Hangup()' ]) : []),
 	]));
 
 	let main = [
 		'Set(CDR(yuna_dir)=in)',
 		`Set(CDR(yuna_trunk)=${n})`,
+		`Set(CDR(yuna_in_trunk)=${n})`,
 		`Set(CALLERID(num)=\${FILTER(${DIAL_CHARS},\${CALLERID(num)})})`,
-		'GotoIf($[${LEN(${YUNA_DID})}]?did)',
-		'Set(YUNA_TO=${PJSIP_HEADER(read,To)})',
-		'Set(YUNA_TO=${CUT(YUNA_TO,@,1)})',
-		'Set(YUNA_DID=${FILTER(0123456789,${CUT(YUNA_TO,:,2)})})',
+		...(dongle ? [] : [
+			'GotoIf($[${LEN(${YUNA_DID})}]?did)',
+			'Set(YUNA_TO=${PJSIP_HEADER(read,To)})',
+			'Set(YUNA_TO=${CUT(YUNA_TO,@,1)})',
+			'Set(YUNA_DID=${FILTER(0123456789,${CUT(YUNA_TO,:,2)})})',
+		]),
 		[ 'did', 'Set(CDR(yuna_did)=${YUNA_DID})' ],
 		t.cid_normalize ? 'Gosub(yuna-cid-norm,s,1)' : null,
 		length(m.caller_rule) ? 'Gosub(yuna-caller-rules,s,1)' : null,
@@ -493,16 +543,18 @@ export function render_extensions(m) {
 			[ 'writeprotect', 'yes' ],
 			[ 'clearglobalvars', 'yes' ],
 		]),
-		section('globals', []),
+		section('globals', recording(m) ? map(recording(m).in, (n) => [ `YUNA_RECIN_${n}`, '1' ]) : []),
 		...ctx_phones(m),
 		ctx_int(m),
-		ctx_ring(),
+		ctx_ring(m),
 		ctx_vm(),
 		ctx_hangup(),
 		...ctx_fc(m),
 		...ctx_emergency(m),
 		...ctx_routes(m),
 		ctx_predial(),
+		recording(m) ? ctx_rec(recording(m)) : null,
+		length(dongles(m)) ? ctx_sms_in() : null,
 		...ctx_timeframes(m),
 		...ctx_ringgroups(m),
 		...ctx_conferences(m),

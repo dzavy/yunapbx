@@ -39,5 +39,14 @@ is(h.total, 2, 'history: search');
 h = history({ file: `${FX}/Master.csv`, limit: 1, offset: 1 });
 is([ h.total, h.rows[0].uniqueid ], [ 3, '1764586800.3' ], 'history: paging');
 is(history({ file: `${FX}/missing.csv` }), { total: 0, rows: [] }, 'history: no file yet');
+is(h.rows[0].yuna_in_trunk, '', 'history: lines from before yuna_in_trunk');
+
+// A GSM call forwarded out through the SIP trunk: one line, both trunks.
+let csv = `/tmp/yunapbx-cdr-${time()}.csv`;
+fs.writefile(csv, '"2026-12-02 09:00:00","2026-12-02 09:00:02","2026-12-02 09:01:02","<0777000444>","0777000444","0601234567","route-national-dial","Dongle/gsm-0100000001","PJSIP/trunk-prov-00000007","ANSWERED","62","60","1764666000.7","out","prov","","","gsm"\n');
+h = history({ file: csv });
+is([ h.rows[0].yuna_trunk, h.rows[0].yuna_in_trunk ], [ 'prov', 'gsm' ], 'history: incoming and outgoing trunk');
+is(history({ file: csv, search: 'gsm' }).total, 1, 'history: search finds the incoming trunk');
+fs.unlink(csv);
 
 done();

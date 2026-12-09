@@ -50,6 +50,7 @@ expect() { # name got want [details]
 
 # --- PBX with the e2e configuration -------------------------------------------
 cp /usr/local/share/yunapbx-test/e2e.uci /etc/config/yunapbx
+mkdir -p /mnt/pbx
 yunapbx-gen apply > /tmp/e2e-apply.json || { fail "apply e2e config" "$(cat /tmp/e2e-apply.json)"; exit 1; }
 
 mkdir -p /var/run/peer /var/log/peer /var/lib/peer /var/spool/peer /var/cache/peer
@@ -168,18 +169,107 @@ parked 291 && fail "parking: slot free again" "$(pbx 'parking show default')" ||
 peer "channel request hangup all" >/dev/null
 
 reset
-rm -f /etc/yunapbx/sounds/1.wav
+rm -f /mnt/pbx/sounds/1.wav
 st=$(call_talk alice '*551' 6)
 expect "record sound by phone: answered" "$st" ANSWER
-if wait_for 10 test -s /etc/yunapbx/sounds/1.wav; then pass "record sound by phone: stored"; else fail "record sound by phone: stored" "$(ls -l /etc/yunapbx/sounds 2>&1)"; fi
+if wait_for 10 test -s /mnt/pbx/sounds/1.wav; then pass "record sound by phone: stored"; else fail "record sound by phone: stored" "$(ls -l /mnt/pbx/sounds 2>&1)"; fi
+
+# --- call recording (yunapbx-recording) ------------------------------------------
+# alice records her outgoing calls, bob the calls to him: alice calling bob
+# is recorded once, not twice.
+recs() { find /mnt/pbx/recordings -name '*-201-202-*.wav' 2>/dev/null | sort; }
+before=$(recs)
+reset
+st=$(call_talk alice 202 4)
+new_recs() { recs | grep -vxF "$before"; }
+has_audio() { [ -n "$(new_recs)" ] && [ "$(wc -c < "$(new_recs | head -1)")" -gt 8000 ]; }
+if [ "$st" = ANSWER ] && wait_for 10 has_audio; then pass "call recorded"; else fail "call recorded" "$(ls -l $(new_recs) 2>&1)"; fi
+expect "call recorded once" "$(new_recs | wc -l)" 1
+rec=$(ucode -e "
+import { history } from 'yunapbx.cdr';
+import * as media from 'yunapbx.media';
+let r = filter(history({ limit: 20 }).rows, (x) => x.yuna_rec != '')[0];
+let f = media.fetch(null, 'recording', r?.yuna_rec);
+print(r?.dst, ' ', length(keys(media.existing_recordings(null, [ r?.yuna_rec ]))), ' ', f.path ?? f.error, '\n');
+" 2>&1)
+expect "recording linked from call history and playable" "$rec" "202 1 /tmp/yunapbx-download/recording.wav"
+
+# --- GSM dongle (yunapbx-dongle) ------------------------------------------------------
+# chan_dongle runs without a modem; the device shows as not connected.
+expect "chan_dongle loaded" "$(pbx 'module show like chan_dongle' | grep -c 'chan_dongle.so')" 1
+dlive=$(ucode -e "
+import * as gen from 'yunapbx.apply';
+import * as live from 'yunapbx.live';
+let t = live.status('/usr/sbin/asterisk', gen.model()).trunks.gsm;
+print(t.mode, ' ', t.device?.state, '\n');
+" 2>&1)
+expect "dongle state in live status" "$dlive" "dongle Not connec"
+
+reset
+st=$(call alice 777000111)
+expect "route falls through from the missing modem to the next trunk" "$st/$(pget prov_exten)" "ANSWER/777000111"
+
+# Incoming GSM calls: chan_dongle starts the call in tr-<trunk>-in at "s"
+# (or the SIM's number); do the same through a test context.
+gsm_in() { # trunk caller
+	pbx "dialplan add extension $1,1,Set(CALLERID(num)=$2) into yuna-test replace" >/dev/null
+	pbx "dialplan add extension $1,2,Goto(tr-$1-in,s,1) into yuna-test replace" >/dev/null
+	pbx "channel originate Local/$1@yuna-test application Wait 3" >/dev/null
+}
+reset
+gsm_in gsm +420601234567
+wait_for 15 sh -c "asterisk -C /etc/peer/asterisk.conf -rx 'database get test bob_cid' 2>/dev/null | grep -q Value"
+expect "GSM call reaches bob, caller ID normalised" "$(pget bob_cid)" 0601234567
+
+reset
+gsm_in gsmfwd +420777000444
+wait_for 15 sh -c "asterisk -C /etc/peer/asterisk.conf -rx 'database get test prov_exten' 2>/dev/null | grep -q Value"
+expect "GSM call forwarded out through the SIP trunk" "$(pget prov_exten)" 420601234567
+# One line in the history, with the trunk it came in on and the one it left by.
+# The row is written at hangup.
+fwd_row() {
+	ucode -e "
+import { history } from 'yunapbx.cdr';
+let r = filter(history({ limit: 50 }).rows, (x) => x.src == '0777000444')[0];
+print(r ? join(' ', [ r.src, r.dst, r.yuna_dir, r.yuna_in_trunk, r.yuna_trunk ]) : '', '\n');
+" 2>&1
+}
+i=0; while [ -z "$(fwd_row | tr -d ' \n')" ] && [ $i -lt 15 ]; do sleep 1; i=$((i + 1)); done
+expect "forwarded GSM call in the history" "$(fwd_row)" "0777000444 0601234567 out gsmfwd prov"
+
+# chan_dongle hands a received SMS to sms@tr-gsm-in with SMS_BASE64 set; do
+# the same through a test context, as the asterisk user Asterisk runs as.
+smstext='Ahoj, "světe" $(reboot); ok'
+b64=$(ucode -e 'print(b64enc(ARGV[0]))' -- "$smstext")
+pbx "dialplan add extension sms,1,Set(CALLERID(num)=+420777000333) into yuna-test" >/dev/null
+pbx "dialplan add extension sms,2,Set(SMS_BASE64=$b64) into yuna-test" >/dev/null
+pbx "dialplan add extension sms,3,Goto(tr-gsm-in,sms,1) into yuna-test" >/dev/null
+pbx "channel originate Local/sms@yuna-test application Wait 1" >/dev/null
+smslog=/mnt/pbx/sms/sms.log
+wait_for 10 test -s $smslog
+got=$(ucode -e "
+import { log_read } from 'yunapbx.dongle';
+let r = log_read('$smslog', 1)[0];
+print(r?.trunk, '|', r?.dir, '|', r?.number, '|', r?.text);
+" 2>&1)
+expect "received SMS logged" "$got" "gsm|in|+420777000333|$smstext" "$(tail -5 /var/log/asterisk/messages* 2>/dev/null)"
+expect "SMS log private, owned by asterisk" "$(ls -l $smslog | awk '{print $1, $3}')" "-rw-r----- asterisk"
+
+sent=$(ucode -e "
+import * as gen from 'yunapbx.apply';
+import { send } from 'yunapbx.dongle';
+let r = send(gen.model(), null, 'sms', 'gsm', '+420777000222', 'Hi \"you\" there');
+print(r.error ?? 'queued', '\n');
+" 2>&1)
+expect "sending SMS reaches chan_dongle" "$sent" "[gsm] Device disconnected"
 
 # --- call history -------------------------------------------------------------------
 hist=$(ucode -e "
 import { history } from 'yunapbx.cdr';
 let h = history({ direction: 'out' });
-print(h.total > 0 ? h.rows[h.total - 1].yuna_trunk : 'none', ' ', history({ direction: 'in' }).rows[0]?.yuna_did, '\n');
+print(h.total > 0 ? h.rows[h.total - 1].yuna_trunk : 'none', ' ', filter(history({ direction: 'in' }).rows, (r) => r.yuna_trunk == 'prov')[0]?.yuna_did, '\n');
 " 2>&1)
-# The newest inbound call is the ring group test, to DID ...600.
+# The newest inbound call from the provider is the ring group test, to DID ...600.
 expect "call history records trunk and DID" "$hist" "prov 420222333600"
 
 asterisk -C /etc/peer/asterisk.conf -rx 'core stop now' >/dev/null 2>&1

@@ -4,7 +4,19 @@ mkdir -p /var/run /var/lock /tmp/luci-indexcache
 sh /etc/uci-defaults/90-yunapbx >/dev/null 2>&1
 rm -f /etc/uci-defaults/90-yunapbx
 cp /usr/local/share/yunapbx-test/pbx.uci /etc/config/yunapbx 2>/dev/null
+# A GSM modem trunk (yunapbx-dongle) for the trunk editor and SMS page.
+uci -q batch <<UCI
+set yunapbx.gsm=trunk
+set yunapbx.gsm.name=GSM
+set yunapbx.gsm.mode=dongle
+set yunapbx.gsm.imei=358123456789012
+commit yunapbx
+UCI
 yunapbx-gen apply >/dev/null 2>&1
+# One received SMS, through the script the dialplan runs.
+/usr/libexec/yunapbx/sms-in gsm sms +420777000333 "$(ucode -e 'print(b64enc("Hello from GSM"))')"
+# A sound for the playback test (smoke.js).
+sox_ng -n -r 8000 -c 1 -b 16 /etc/yunapbx/sounds/welcome.wav synth 1 sine 440 2>/dev/null
 mkdir -p /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk
 asterisk
 # Package uci-defaults normally run at first boot.
