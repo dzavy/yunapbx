@@ -12,6 +12,7 @@ import * as asterisk from 'yunapbx.asterisk';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as live from 'yunapbx.live';
 import { history } from 'yunapbx.cdr';
+import * as media from 'yunapbx.media';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -120,6 +121,56 @@ const methods = {
 		call: function(req) {
 			let a = req.args ?? {};
 			return history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
+		}
+	},
+
+	// --- sounds and music on hold (spec 3.13) ---------------------------------
+	// Imports read the file LuCI uploaded to media.UPLOAD; "format" is the
+	// uploaded file's extension.
+	sounds: {
+		call: function() {
+			return media.sounds();
+		}
+	},
+
+	system_sounds: {
+		call: function() {
+			return media.system_sounds();
+		}
+	},
+
+	sound_import: {
+		args: { name: 'name', format: 'format' },
+		call: function(req) {
+			return media.sound_import(null, req.args?.name, req.args?.format);
+		}
+	},
+
+	sound_delete: {
+		args: { name: 'name' },
+		call: function(req) {
+			return media.sound_delete(null, req.args?.name);
+		}
+	},
+
+	moh_list: {
+		call: function() {
+			return media.moh_list();
+		}
+	},
+
+	moh_import: {
+		args: { class: 'class', filename: 'filename', format: 'format' },
+		call: function(req) {
+			let a = req.args ?? {};
+			return media.moh_import(null, a.class, a.filename, a.format);
+		}
+	},
+
+	moh_delete: {
+		args: { class: 'class', file: 'file' },
+		call: function(req) {
+			return media.moh_delete(null, req.args?.class, req.args?.file);
 		}
 	},
 

@@ -112,6 +112,26 @@ function ensure_media_dirs(o, model) {
 	}
 }
 
+// Sounds the dialplan plays but nobody has uploaded or recorded yet: the
+// call goes on, the caller just hears nothing. Warn, don't fail.
+function check_sounds(o, model, warnings) {
+	let dir = o.root + sound_dir(model);
+	if (!is_dir(dir))
+		return;
+	let have = {};
+	for (let f in list_files(dir))
+		have[replace(f, /\.[^.]*$/, '')] = true;
+	let uses = [];
+	for (let ivr in (model.ivr ?? []))
+		push(uses, [ ivr['.name'], 'sound_invalid', ivr.sound_invalid ]);
+	for (let a in (model.ivr_action ?? []))
+		push(uses, [ a['.name'], 'sound', a.sound ]);
+	for (let u in uses)
+		if (u[2] != null && substr(u[2], 0, 7) != 'system:' && !have[u[2]])
+			push(warnings, { section: u[0], option: u[1],
+				message: `Sound "${u[2]}" has not been uploaded or recorded yet` });
+}
+
 function setup_storage(o, model, warnings) {
 	let storage = model.settings.storage;
 	if (storage == null) {
@@ -302,6 +322,7 @@ export function apply(opts) {
 
 	let storage_changed = setup_storage(o, v.model, report.warnings);
 	ensure_media_dirs(o, v.model);
+	check_sounds(o, v.model, report.warnings);
 	if (storage_changed && o.reload && asterisk.running(o.asterisk))
 		push(report.warnings, { section: 'settings', option: 'storage',
 			message: 'Storage location changed; restart Asterisk to move its database there' });

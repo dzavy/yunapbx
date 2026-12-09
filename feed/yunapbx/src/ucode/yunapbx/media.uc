@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Custom sounds and music on hold files (spec 3.13): listing, importing
+// uploads (converted with sox) and deleting. Used by the rpcd plugin.
+//
+// Sounds:        <media>/sounds/<name>.wav   (8 kHz) and <name>.wav16 (16 kHz)
+// Music on hold: <media>/moh/<class>/<file>.wav (8 kHz)
+// <media> is settings.storage when set, else /etc/yunapbx (model.uc).
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import { run, shell_quote, is_dir, mkdir_p, chown_names, list_files } from 'yunapbx.util';
+
+// LuCI uploads here (fs.upload / cgi-upload); the ACL grants write to this
+// path only.
+export const UPLOAD = '/tmp/yunapbx-upload';
+
+// Formats sox is asked to read; the browser's file name gives the type.
+export const INPUT_TYPES = [ 'wav', 'mp3', 'ogg', 'flac', 'gsm', 'aiff', 'aif', 'au', 'ul', 'al', 'sln' ];
+
+const MAX_UPLOAD = 64 * 1024 * 1024;
+const NAME_RE = /^[a-z0-9_-]{1,32}$/;
+// Options that hold a sound reference, by section type.
+const SOUND_OPTIONS = { ivr: [ 'sound_invalid' ], ivr_action: [ 'sound' ] };
+
+const DEFAULTS = {
+	confdir:     '/etc/config',
+	savedir:     '/var/run/yunapbx/no-uci-delta',
+	root:        '',
+	upload:      UPLOAD,
+	sox:         'sox',
+	asterisk:    '/usr/sbin/asterisk',
+	prompts:     '/usr/share/asterisk/sounds',
+	owner:       'asterisk:asterisk',
+};
+
+function options(opts) {
+	let o = { ...DEFAULTS };
+	for (let k, v in (opts ?? {}))
+		if (v != null)
+			o[k] = v;
+	return o;
+}
+
+function config(o) {
+	return cursor(o.confdir, o.savedir).get_all('yunapbx') ?? {};
+}
+
+function settings(cfg) {
+	for (let n, s in cfg)
+		if (s['.type'] == 'settings')
+			return s;
+	return {};
+}
+
+// The media directory, or { error } while the storage disk is not mounted.
+function media(o, cfg) {
+	let storage = settings(cfg).storage;
+	if (storage != null && storage != '' && !is_dir(o.root + storage))
+		return { error: `Storage directory ${storage} is not available (is the disk mounted?)` };
+	return { dir: o.root + ((storage != null && storage != '') ? storage : '/etc/yunapbx') };
+}
+
+function moh_class_names(cfg) {
+	let out = [ 'default' ];
+	for (let n, s in cfg)
+		if (s['.type'] == 'moh' && n != 'default')
+			push(out, n);
+	return out;
+}
+
+function file_size(path) {
+	return fs.stat(path)?.size;
+}
+
+// Seconds of 16 bit mono PCM in a WAV file of the given rate (header ~44 bytes).
+function wav_seconds(path, rate) {
+	let size = file_size(path);
+	return size == null ? null : int(max(0, size - 44) / (2 * rate) + 0.5);
+}
+
+// Where each sound is used: [ { name, used_by: [ section, ... ] } ].
+function references(cfg) {
+	let refs = {};
+	for (let n, s in cfg) {
+		for (let opt in (SOUND_OPTIONS[s['.type']] ?? [])) {
+			let v = s[opt];
+			if (type(v) != 'string')
+				continue;
+			refs[v] ??= [];
+			// Actions are anonymous; name their IVR instead.
+			let where = s['.type'] == 'ivr_action' ? `ivr:${s.ivr}` : `ivr:${n}`;
+			if (!(where in refs[v]))
+				push(refs[v], where);
+		}
+	}
+	return refs;
+}
+
+function check_upload(o, format) {
+	if (!(format in INPUT_TYPES))
+		return `Unsupported file type "${format}"; use one of: ${join(', ', INPUT_TYPES)}`;
+	let st = fs.lstat(o.upload);
+	if (!st || st.type != 'file')
+		return 'No uploaded file';
+	if (st.size == 0)
+		return 'The uploaded file is empty';
+	if (st.size > MAX_UPLOAD)
+		return 'The uploaded file is too large';
+	return null;
+}
+
+// Convert the upload into each [ path, rate ] target. Writes to temporary
+// names first so a failed conversion leaves existing files alone.
+function convert(o, format, targets) {
+	let tmps = [];
+	for (let t in targets) {
+		let tmp = `${fs.dirname(t[0])}/.import-${fs.basename(t[0])}`;
+		push(tmps, tmp);
+		let r = run(`${o.sox} -t ${format} ${shell_quote(o.upload)} -t wav -e signed-integer -b 16 -c 1 -r ${t[1]} ${shell_quote(tmp)}`);
+		if (r.code != 0 || !file_size(tmp)) {
+			for (let x in tmps)
+				fs.unlink(x);
+			let msg = trim(r.output);
+			return `Conversion failed${msg ? ': ' + msg : ''}`;
+		}
+	}
+	for (let i, t in targets) {
+		fs.chmod(tmps[i], 420);   // 0644
+		chown_names(tmps[i], o.owner);
+		fs.rename(tmps[i], t[0]);
+	}
+	return null;
+}
+
+function ensure_dir(o, dir) {
+	if (!is_dir(dir)) {
+		mkdir_p(dir, 493);   // 0755
+		chown_names(dir, o.owner);
+	}
+}
+
+function moh_reload(o) {
+	if (fs.access(o.asterisk, 'x'))
+		run(`${o.asterisk} -rx 'moh reload' >/dev/null`);
+}
+
+// --- sounds ------------------------------------------------------------------
+
+export function sounds(opts) {
+	let o = options(opts);
+	let cfg = config(o);
+	let m = media(o, cfg);
+	if (m.error)
+		return { error: m.error, sounds: [] };
+	let dir = `${m.dir}/sounds`;
+	let refs = references(cfg);
+	let by_name = {};
+	for (let f in list_files(dir)) {
+		let p = match(f, /^([a-z0-9_-]{1,32})\.([a-z0-9]+)$/);
+		if (!p)
+			continue;
+		by_name[p[1]] ??= { name: p[1], formats: [], used_by: refs[p[1]] ?? [] };
+		push(by_name[p[1]].formats, p[2]);
+		if (p[2] == 'wav') {
+			by_name[p[1]].seconds = wav_seconds(`${dir}/${f}`, 8000);
+			by_name[p[1]].mtime = fs.stat(`${dir}/${f}`).mtime;
+		}
+	}
+	let list = map(sort(keys(by_name)), (k) => by_name[k]);
+	// Referenced but missing: shown so they can be uploaded.
+	for (let name, where in refs)
+		if (!by_name[name] && match(name, NAME_RE))
+			push(list, { name: name, formats: [], used_by: where, missing: true });
+	return { dir: dir, sounds: list };
+};
+
+export function sound_import(opts, name, format) {
+	let o = options(opts);
+	if (type(name) != 'string' || !match(name, NAME_RE)) {
+		fs.unlink(o.upload);
+		return { error: 'The name must be 1-32 characters: a-z, 0-9, _ and -' };
+	}
+	format = lc(format ?? '');
+	let err = check_upload(o, format);
+	if (err) {
+		fs.unlink(o.upload);
+		return { error: err };
+	}
+	let m = media(o, config(o));
+	if (m.error) {
+		fs.unlink(o.upload);
+		return { error: m.error };
+	}
+	let dir = `${m.dir}/sounds`;
+	ensure_dir(o, dir);
+	err = convert(o, format, [ [ `${dir}/${name}.wav`, 8000 ], [ `${dir}/${name}.wav16`, 16000 ] ]);
+	fs.unlink(o.upload);
+	if (err)
+		return { error: err };
+	// Other formats of the same name (an older recording, say) would be
+	// preferred by Asterisk over the new file: remove them.
+	for (let f in list_files(dir))
+		if (index(f, `${name}.`) == 0 && !(f in [ `${name}.wav`, `${name}.wav16` ]))
+			fs.unlink(`${dir}/${f}`);
+	return { name: name, seconds: wav_seconds(`${dir}/${name}.wav`, 8000) };
+};
+
+export function sound_delete(opts, name) {
+	let o = options(opts);
+	if (type(name) != 'string' || !match(name, NAME_RE))
+		return { error: 'Invalid sound name' };
+	let cfg = config(o);
+	let used = references(cfg)[name];
+	if (used)
+		return { error: `The sound is used by ${join(', ', used)}`, used_by: used };
+	let m = media(o, cfg);
+	if (m.error)
+		return { error: m.error };
+	let dir = `${m.dir}/sounds`;
+	let n = 0;
+	for (let f in list_files(dir))
+		if (index(f, `${name}.`) == 0 && fs.unlink(`${dir}/${f}`))
+			n++;
+	return n ? { deleted: name } : { error: 'No such sound' };
+};
+
+function scan_prompts(dir, prefix, seen) {
+	for (let f in (fs.lsdir(dir) ?? [])) {
+		let st = fs.stat(`${dir}/${f}`);
+		if (st?.type == 'directory' && prefix == '' && match(f, /^[a-z0-9_-]{1,32}$/))
+			scan_prompts(`${dir}/${f}`, `${f}/`, seen);
+		else if (st?.type == 'file') {
+			let p = match(f, /^([a-z0-9_-]{1,32})\.[a-z0-9]+$/);
+			if (p)
+				seen[prefix + p[1]] = true;
+		}
+	}
+}
+
+// Prompts shipped with Asterisk for the configured language, for the sound
+// picker: [ "vm-intro", "digits/1", ... ] (one directory level deep).
+export function system_sounds(opts) {
+	let o = options(opts);
+	let lang = settings(config(o)).sound_language ?? 'en';
+	if (!match(lang, /^[a-z]{2}(_[A-Za-z]{2})?$/))
+		lang = 'en';
+	let base = `${o.root}${o.prompts}/${lang}`;
+	let seen = {};
+	scan_prompts(base, '', seen);
+	return { language: lang, sounds: sort(keys(seen)) };
+};
+
+// --- music on hold -----------------------------------------------------------------
+
+export function moh_list(opts) {
+	let o = options(opts);
+	let cfg = config(o);
+	let m = media(o, cfg);
+	let classes = [];
+	for (let cls in moh_class_names(cfg)) {
+		let files = [];
+		if (!m.error) {
+			let dir = `${m.dir}/moh/${cls}`;
+			for (let f in list_files(dir))
+				push(files, { name: f, size: file_size(`${dir}/${f}`),
+					seconds: match(f, /\.wav$/) ? wav_seconds(`${dir}/${f}`, 8000) : null });
+		}
+		push(classes, { name: cls, title: cfg[cls]?.name ?? cls, files: files });
+	}
+	return m.error ? { error: m.error, classes: classes } : { classes: classes };
+};
+
+export function moh_import(opts, cls, filename, format) {
+	let o = options(opts);
+	let cfg = config(o);
+	let fail = (msg) => { fs.unlink(o.upload); return { error: msg }; };
+	if (!(cls in moh_class_names(cfg)))
+		return fail('No such music on hold class (save and apply it first)');
+	// File name from the uploaded file's name, reduced to safe characters.
+	let base = lc(replace(`${filename ?? ''}`, /\.[^.]*$/, ''));
+	base = substr(replace(replace(base, /[^a-z0-9_-]+/g, '_'), /^[_-]+|_+$/g, ''), 0, 48);
+	if (base == '')
+		base = `track-${time()}`;
+	format = lc(format ?? '');
+	let err = check_upload(o, format);
+	if (err)
+		return fail(err);
+	let m = media(o, cfg);
+	if (m.error)
+		return fail(m.error);
+	let dir = `${m.dir}/moh/${cls}`;
+	ensure_dir(o, dir);
+	err = convert(o, format, [ [ `${dir}/${base}.wav`, 8000 ] ]);
+	fs.unlink(o.upload);
+	if (err)
+		return { error: err };
+	moh_reload(o);
+	return { class: cls, name: `${base}.wav` };
+};
+
+export function moh_delete(opts, cls, file) {
+	let o = options(opts);
+	let cfg = config(o);
+	if (!(cls in moh_class_names(cfg)))
+		return { error: 'No such music on hold class' };
+	if (type(file) != 'string' || !match(file, /^[A-Za-z0-9_.-]{1,64}$/) || substr(file, 0, 1) == '.')
+		return { error: 'Invalid file name' };
+	let m = media(o, cfg);
+	if (m.error)
+		return { error: m.error };
+	if (!fs.unlink(`${m.dir}/moh/${cls}/${file}`))
+		return { error: 'No such file' };
+	moh_reload(o);
+	return { deleted: file };
+};

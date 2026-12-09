@@ -3,25 +3,63 @@
 		"description": "Grant read-only access to YunaPBX status",
 		"read": {
 			"ubus": {
-				"yunapbx": [ "status", "last_apply", "generated_files", "generated_file", "live_status", "call_history" ]
+				"yunapbx": [
+					"status",
+					"last_apply",
+					"generated_files",
+					"generated_file",
+					"live_status",
+					"call_history",
+					"sounds",
+					"system_sounds",
+					"moh_list"
+				]
 			},
-			"uci": [ "yunapbx" ]
+			"uci": [
+				"yunapbx"
+			]
 		}
 	},
-
 	"luci-app-yunapbx": {
 		"description": "Grant access to YunaPBX configuration",
 		"read": {
 			"ubus": {
-				"yunapbx": [ "status", "last_apply", "generated_files", "generated_file", "live_status", "call_history" ]
+				"yunapbx": [
+					"status",
+					"last_apply",
+					"generated_files",
+					"generated_file",
+					"live_status",
+					"call_history",
+					"sounds",
+					"system_sounds",
+					"moh_list"
+				]
 			},
-			"uci": [ "yunapbx" ]
+			"uci": [
+				"yunapbx"
+			]
 		},
 		"write": {
 			"ubus": {
-				"yunapbx": [ "revert", "gen_secret", "clear_feature" ]
+				"yunapbx": [
+					"revert",
+					"gen_secret",
+					"clear_feature",
+					"sound_import",
+					"sound_delete",
+					"moh_import",
+					"moh_delete"
+				]
 			},
-			"uci": [ "yunapbx" ]
+			"uci": [
+				"yunapbx"
+			],
+			"file": {
+				"/tmp/yunapbx-upload": [
+					"write"
+				]
+			}
 		}
 	}
 }

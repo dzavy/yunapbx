@@ -229,6 +229,23 @@ else
 	fail "apply/storage-not-mounted"; sed 's/^/    /' "$A/result.json"
 fi
 
+# 4j. sounds the dialplan plays but nobody uploaded: warning only.
+R="$A/root-sounds"
+rm -rf "$A/config" && mkdir -p "$A/config" "$R"
+use_case pbx
+apply apply --root "$R" --no-reload
+mkdir -p "$R/etc/yunapbx/sounds" && : > "$R/etc/yunapbx/sounds/welcome.wav"
+if grep -q 'Sound \\"welcome\\" has not been' "$A/result.json" && grep -q 'Sound \\"not_valid\\"' "$A/result.json"; then
+	apply apply --root "$R" --no-reload
+	if ! grep -q 'Sound \\"welcome\\"' "$A/result.json" && grep -q 'Sound \\"not_valid\\"' "$A/result.json" && ! grep -q 'vm-intro' "$A/result.json"; then
+		pass "apply/missing-sounds-warned"
+	else
+		fail "apply/missing-sounds-warned (after upload)"; sed 's/^/    /' "$A/result.json"
+	fi
+else
+	fail "apply/missing-sounds-warned"; sed 's/^/    /' "$A/result.json"
+fi
+
 echo
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
