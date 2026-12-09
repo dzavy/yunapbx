@@ -533,7 +533,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 13. **Settings:** global, SIP (ports, optional public address, detected local networks, links to Network → Interfaces / Firewall), SMTP (with a "send test email" button), voicemail and feature codes.
 14. **Diagnostics:**
     - view generated config files (read-only);
-    - Asterisk log tail, from `logread` (Asterisk's lines only);
+    - Asterisk log tail, from `logread` (Asterisk's lines only). This works with logd and with another syslog daemon's `logread` wrapper, such as syslog-ng's; nothing depends on logd;
     - "originate test call to phone X";
     - SIP debug toggle;
     - "revert generated config".

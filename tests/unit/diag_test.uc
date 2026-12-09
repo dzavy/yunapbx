@@ -35,13 +35,30 @@ let m = validate(cfg(
 )).model;
 
 // --- log tail ------------------------------------------------------------------
-// A fake logread: prints its arguments, then three log lines.
-fs.writefile(`${tmp}/logread`, `#!/bin/sh\necho "$@" > '${tmp}/logread-args'\nprintf 'one\\ntwo\\nthree\\n'\n`);
+// A fake logread: records its arguments, prints what ${tmp}/syslog holds.
+fs.writefile(`${tmp}/logread`, `#!/bin/sh\necho "$@" > '${tmp}/logread-args'\ncat '${tmp}/syslog'\n`);
 fs.chmod(`${tmp}/logread`, 493);
 let lo = { ...o, logread: `${tmp}/logread` };
-is(diag.log_tail(lo, 'messages', 2), { log: 'messages', text: 'two\nthree\n' }, 'last lines of the system log');
-is(replace(fs.readfile(`${tmp}/logread-args`), /\n$/, ''), '-e ^asterisk[:[]', 'only Asterisk lines');
-is(diag.log_tail(lo, 'messages', 'x; reboot').text, 'one\ntwo\nthree\n', 'bad line count falls back to the default');
+let logd = [
+	'Wed Dec  9 20:09:25 2026 local0.notice asterisk[90]: NOTICE[90]: one',
+	'Wed Dec  9 20:09:26 2026 daemon.info procd: Instance asterisk::instance1 s in a crash loop',
+	'Wed Dec  9 20:09:27 2026 local0.warn asterisk[90]: WARNING[91]: two',
+	'Wed Dec  9 20:09:28 2026 user.notice asterisk: three',
+];
+fs.writefile(`${tmp}/syslog`, join('\n', logd) + '\n');
+is(diag.log_tail(lo, 'messages', 2).text, logd[2] + '\n' + logd[3] + '\n', 'logd: last Asterisk lines');
+is(replace(fs.readfile(`${tmp}/logread-args`), /\n$/, ''), '-e asterisk[:[]', 'logread narrows the output');
+is(length(split(trim(diag.log_tail(lo, 'messages', 'x; reboot').text), '\n')), 3, 'bad line count falls back to the default; procd line left out');
+// syslog-ng's logread wrapper prints /var/log/messages lines.
+let ng = [
+	'Dec  9 20:09:25 router asterisk[90]: NOTICE[90]: one',
+	'Dec  9 20:09:26 router netifd: Interface lan is up (asterisk: no)',
+	'Dec  9 20:09:27 router asterisk[90]: WARNING[91]: two',
+];
+fs.writefile(`${tmp}/syslog`, join('\n', ng) + '\n');
+is(diag.log_tail(lo, 'messages', 10).text, ng[0] + '\n' + ng[2] + '\n', 'syslog-ng: Asterisk lines only');
+fs.writefile(`${tmp}/syslog`, '');
+is(diag.log_tail(lo, 'messages', 10).text, '', 'empty log');
 is(diag.log_tail(o, 'sip'), { log: 'sip', text: '', enabled: false }, 'no SIP trace while off');
 
 // --- test call -----------------------------------------------------------------------

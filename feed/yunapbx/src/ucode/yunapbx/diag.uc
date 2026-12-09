@@ -25,9 +25,14 @@ const DEFAULTS = {
 // gone on "logger reload" or restart).
 const SIP_LOG = 'yunapbx-sip.log';
 
-// logread -e pattern (a basic regular expression, matched against the
-// tag and message) for Asterisk's lines: "asterisk[pid]: ..." or "asterisk: ...".
-const LOG_TAG = '^asterisk[:[]';
+// Asterisk's lines in the system log, tagged "asterisk[pid]:" or
+// "asterisk:". logread is logd's, or a wrapper from another syslog daemon
+// (syslog-ng's runs grep -E on /var/log/messages), so its -e pattern must
+// work as a basic and an extended regular expression, against "tag: text"
+// (logd) and whole lines (wrapper): it only narrows the output, and
+// LOG_LINE picks Asterisk's lines from what is printed.
+const LOG_FILTER = 'asterisk[:[]';
+const LOG_LINE = /(^| )asterisk(\[[0-9]+\])?: /;
 
 function options(opts) {
 	let o = { ...DEFAULTS };
@@ -66,8 +71,10 @@ export function log_tail(opts, log, lines) {
 		let text = tail(`${o.logdir}/${SIP_LOG}`, lines);
 		return { log: 'sip', text: text ?? '', ...sip_debug_state(o) };
 	}
-	let text = run(`${shell_quote(o.logread)} -e ${shell_quote(LOG_TAG)} | tail -n ${lines}`).output;
-	return { log: 'messages', text: text ?? '' };
+	let out = run(`${shell_quote(o.logread)} -e ${shell_quote(LOG_FILTER)}`).output ?? '';
+	let keep = filter(split(out, '\n'), (l) => match(l, LOG_LINE));
+	keep = slice(keep, -lines);
+	return { log: 'messages', text: length(keep) ? join('\n', keep) + '\n' : '' };
 };
 
 function phone_by_number(m, number) {
