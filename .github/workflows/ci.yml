@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# A new push supersedes the running checks of the same branch or PR.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -18,6 +23,10 @@ jobs:
                    tests/*.sh tests/integration/*.sh; do
             sh -n "$f" && echo "ok $f"
           done
+      - name: Init script formatting (OpenWrt style)
+        run: |
+          sudo apt-get update && sudo apt-get install -y shfmt
+          shfmt -d -sr -s feed/yunapbx/files/*.init
       - name: LuCI JavaScript syntax
         run: |
           for f in $(find feed/luci-app-yunapbx -name '*.js'); do
@@ -93,6 +102,9 @@ jobs:
           FEED_DIR: ${{ github.workspace }}/feed
           PACKAGES: yunapbx luci-app-yunapbx
           NO_REFRESH_CHECK: true
+          # The action's shfmt check runs git inside the mounted feed, which
+          # is not a git checkout here; the lint job checks formatting instead.
+          NO_SHFMT_CHECK: true
           V: s
       - uses: actions/upload-artifact@v4
         with:

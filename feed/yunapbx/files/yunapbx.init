@@ -13,7 +13,7 @@ GEN=/usr/sbin/yunapbx-gen
 generate() {
 	# Errors are recorded in /var/run/yunapbx/last_apply.json and shown in
 	# LuCI; on failure the previous configuration stays active.
-	$GEN apply >/dev/null || logger -t yunapbx "apply failed, see: yunapbx-gen report"
+	$GEN apply > /dev/null || logger -t yunapbx "apply failed, see: yunapbx-gen report"
 }
 
 start_service() {
