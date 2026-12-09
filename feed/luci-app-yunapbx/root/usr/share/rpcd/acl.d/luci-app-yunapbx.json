@@ -12,7 +12,8 @@
 					"call_history",
 					"sounds",
 					"system_sounds",
-					"moh_list"
+					"moh_list",
+					"log_tail"
 				]
 			},
 			"uci": [
@@ -33,7 +34,8 @@
 					"call_history",
 					"sounds",
 					"system_sounds",
-					"moh_list"
+					"moh_list",
+					"log_tail"
 				]
 			},
 			"uci": [
@@ -49,7 +51,10 @@
 					"sound_import",
 					"sound_delete",
 					"moh_import",
-					"moh_delete"
+					"moh_delete",
+					"test_call",
+					"sip_debug",
+					"test_email"
 				]
 			},
 			"uci": [

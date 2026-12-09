@@ -13,6 +13,7 @@ import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as live from 'yunapbx.live';
 import { history } from 'yunapbx.cdr';
 import * as media from 'yunapbx.media';
+import * as diag from 'yunapbx.diag';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -171,6 +172,38 @@ const methods = {
 		args: { class: 'class', file: 'file' },
 		call: function(req) {
 			return media.moh_delete(null, req.args?.class, req.args?.file);
+		}
+	},
+
+	// --- diagnostics ---------------------------------------------------------------
+	// log: "messages" or "sip" (the SIP trace, with the logging state).
+	log_tail: {
+		args: { log: 'log', lines: 200 },
+		call: function(req) {
+			return diag.log_tail(null, req.args?.log, req.args?.lines);
+		}
+	},
+
+	test_call: {
+		args: { number: 'number' },
+		call: function(req) {
+			return diag.test_call(null, gen.model(), req.args?.number);
+		}
+	},
+
+	// enabled: true/false switches SIP message logging; omitted, reports it.
+	sip_debug: {
+		args: { enabled: true },
+		call: function(req) {
+			let e = req.args?.enabled;
+			return diag.sip_debug(null, e == null ? null : (e === true || e === 1 || e === '1'));
+		}
+	},
+
+	test_email: {
+		args: { to: 'to' },
+		call: function(req) {
+			return diag.test_email(null, gen.model(), req.args?.to);
 		}
 	},
 

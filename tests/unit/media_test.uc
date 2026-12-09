@@ -8,7 +8,7 @@ import { ok, is, done } from 'lib';
 let tmp = `/tmp/yunapbx-media-${time()}`;
 let root = `${tmp}/root`;
 let conf = `${tmp}/config`;
-system(`mkdir -p '${root}/etc/yunapbx' '${root}/mnt' '${conf}' '${root}/prompts/en/digits' '${root}/prompts/de'`);
+system(`mkdir -p '${root}/etc/yunapbx' '${root}/mnt' '${conf}' '${root}/prompts/en/digits' '${root}/prompts/de' '${root}/prompts/letters'`);
 
 // Fake sox: "sox -t <type> <in> ... <out>"; fails on input "bad", else
 // writes one second of 8 kHz 16 bit audio (44 + 16000 bytes).
@@ -102,11 +102,11 @@ is(media.moh_delete(o, 'jazz', 'my_song_live.wav'), { deleted: 'my_song_live.wav
 ok(media.moh_delete(o, 'jazz', 'my_song_live.wav').error, 'missing file');
 
 // --- system prompts --------------------------------------------------------------------
-for (let f in [ 'en/vm-intro.gsm', 'en/vm-intro.ulaw', 'en/digits/1.gsm', 'de/hallo.gsm', 'en/READ ME.txt' ])
+for (let f in [ 'en/vm-intro.gsm', 'en/vm-intro.ulaw', 'en/digits/1.gsm', 'de/hallo.gsm', 'en/READ ME.txt', 'beep.gsm', 'letters/a.gsm' ])
 	fs.writefile(`${root}/prompts/${f}`, '');
-is(media.system_sounds(o), { language: 'en', sounds: [ 'digits/1', 'vm-intro' ] }, 'system prompts');
+is(media.system_sounds(o), { language: 'en', sounds: [ 'beep', 'digits/1', 'letters/a', 'vm-intro' ] }, 'system prompts, with the shared directory');
 config("config settings 'settings'\n\toption sound_language 'de'\n");
-is(media.system_sounds(o).sounds, [ 'hallo' ], 'prompts of the configured language');
+is(media.system_sounds(o).sounds, [ 'beep', 'hallo', 'letters/a' ], 'prompts of the configured language');
 
 system(`rm -rf '${tmp}'`);
 done();

@@ -229,7 +229,9 @@ export function sound_delete(opts, name) {
 function scan_prompts(dir, prefix, seen) {
 	for (let f in (fs.lsdir(dir) ?? [])) {
 		let st = fs.stat(`${dir}/${f}`);
-		if (st?.type == 'directory' && prefix == '' && match(f, /^[a-z0-9_-]{1,32}$/))
+		// Language directories (en, de, pt_BR) are not prompt groups.
+		if (st?.type == 'directory' && prefix == '' && match(f, /^[a-z0-9_-]{1,32}$/) &&
+		    !match(f, /^[a-z]{2}(_[A-Za-z]{2})?$/))
 			scan_prompts(`${dir}/${f}`, `${f}/`, seen);
 		else if (st?.type == 'file') {
 			let p = match(f, /^([a-z0-9_-]{1,32})\.[a-z0-9]+$/);
@@ -246,9 +248,11 @@ export function system_sounds(opts) {
 	let lang = settings(config(o)).sound_language ?? 'en';
 	if (!match(lang, /^[a-z]{2}(_[A-Za-z]{2})?$/))
 		lang = 'en';
-	let base = `${o.root}${o.prompts}/${lang}`;
+	// Asterisk looks in sounds/<lang>/ first, then sounds/ itself (where
+	// OpenWrt's asterisk-sounds package installs the English prompts).
 	let seen = {};
-	scan_prompts(base, '', seen);
+	scan_prompts(`${o.root}${o.prompts}/${lang}`, '', seen);
+	scan_prompts(`${o.root}${o.prompts}`, '', seen);
 	return { language: lang, sounds: sort(keys(seen)) };
 };
 
