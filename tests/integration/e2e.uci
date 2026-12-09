@@ -52,6 +52,14 @@ config trunk 'gsm'
 	option inbound 'dest'
 	option inbound_dest 'phone:bob'
 
+# Calls to this SIM are forwarded out through the SIP trunk.
+config trunk 'gsmfwd'
+	option name 'GSM forward'
+	option mode 'dongle'
+	option imei '358123456789013'
+	option inbound 'dest'
+	option inbound_dest 'external:0601234567'
+
 config route 'mobile'
 	option name 'Mobile'
 	option prefix '7'

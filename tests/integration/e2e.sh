@@ -209,6 +209,34 @@ reset
 st=$(call alice 777000111)
 expect "route falls through from the missing modem to the next trunk" "$st/$(pget prov_exten)" "ANSWER/777000111"
 
+# Incoming GSM calls: chan_dongle starts the call in tr-<trunk>-in at "s"
+# (or the SIM's number); do the same through a test context.
+gsm_in() { # trunk caller
+	pbx "dialplan add extension $1,1,Set(CALLERID(num)=$2) into yuna-test replace" >/dev/null
+	pbx "dialplan add extension $1,2,Goto(tr-$1-in,s,1) into yuna-test replace" >/dev/null
+	pbx "channel originate Local/$1@yuna-test application Wait 3" >/dev/null
+}
+reset
+gsm_in gsm +420601234567
+wait_for 15 sh -c "asterisk -C /etc/peer/asterisk.conf -rx 'database get test bob_cid' 2>/dev/null | grep -q Value"
+expect "GSM call reaches bob, caller ID normalised" "$(pget bob_cid)" 0601234567
+
+reset
+gsm_in gsmfwd +420777000444
+wait_for 15 sh -c "asterisk -C /etc/peer/asterisk.conf -rx 'database get test prov_exten' 2>/dev/null | grep -q Value"
+expect "GSM call forwarded out through the SIP trunk" "$(pget prov_exten)" 420601234567
+# One channel: the outgoing leg's trunk replaces gsmfwd in the history.
+# The row is written at hangup.
+fwd_row() {
+	ucode -e "
+import { history } from 'yunapbx.cdr';
+let r = filter(history({ limit: 50 }).rows, (x) => x.src == '0777000444')[0];
+print(r ? join(' ', [ r.src, r.dst, r.yuna_dir, r.yuna_trunk ]) : '', '\n');
+" 2>&1
+}
+i=0; while [ -z "$(fwd_row | tr -d ' \n')" ] && [ $i -lt 15 ]; do sleep 1; i=$((i + 1)); done
+expect "forwarded GSM call in the history" "$(fwd_row)" "0777000444 0601234567 out prov"
+
 # chan_dongle hands a received SMS to sms@tr-gsm-in with SMS_BASE64 set; do
 # the same through a test context, as the asterisk user Asterisk runs as.
 smstext='Ahoj, "světe" $(reboot); ok'
@@ -239,9 +267,9 @@ expect "sending SMS reaches chan_dongle" "$sent" "[gsm] Device disconnected"
 hist=$(ucode -e "
 import { history } from 'yunapbx.cdr';
 let h = history({ direction: 'out' });
-print(h.total > 0 ? h.rows[h.total - 1].yuna_trunk : 'none', ' ', history({ direction: 'in' }).rows[0]?.yuna_did, '\n');
+print(h.total > 0 ? h.rows[h.total - 1].yuna_trunk : 'none', ' ', filter(history({ direction: 'in' }).rows, (r) => r.yuna_trunk == 'prov')[0]?.yuna_did, '\n');
 " 2>&1)
-# The newest inbound call is the ring group test, to DID ...600.
+# The newest inbound call from the provider is the ring group test, to DID ...600.
 expect "call history records trunk and DID" "$hist" "prov 420222333600"
 
 asterisk -C /etc/peer/asterisk.conf -rx 'core stop now' >/dev/null 2>&1
