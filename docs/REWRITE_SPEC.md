@@ -633,6 +633,8 @@ This replaces the legacy hard-coded UK macro (`0044`).
 
 - **Backend:** Asterisk writes CDRs with `cdr_custom` to CSV at `<storage>/cdr/Master.csv`. If the target build has the module, `cdr_sqlite3_custom` is an option instead. CEL is **not** used in v1.
 - **Required fields:** `start`, `answer`, `end`, `duration`, `billsec`, `src`, `dst`, `channel`, `dstchannel`, `disposition`, `uniqueid`, `linkedid`, `${YUNA_DIR}`, and the trunk name.
+- **Trunks:** `yuna_trunk` is the trunk the call used last. `yuna_in_trunk` is the trunk it came in on. They differ for a call that came in on one trunk and was forwarded out on another (e.g. a GSM call sent to an `external:` destination). The call history shows these as "Forwarded", with both trunks.
+- **Format changes:** columns are only ever appended, so lines written before a change still parse; their missing fields read as empty.
 - **Reading:** rpcd `calls` reads the file in reverse, then filters and paginates.
 - **Rotation:** monthly, done by a cron entry the package installs. Keep N months; the default is 12.
 - **No storage:** with no storage configured, CDR goes to `/tmp` with a 1 MB cap, and LuCI shows a "history is volatile" warning.

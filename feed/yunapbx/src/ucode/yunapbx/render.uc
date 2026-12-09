@@ -52,6 +52,10 @@ export const CDR_COLUMNS = [
 	'start', 'answer', 'end', 'clid', 'src', 'dst', 'dcontext',
 	'channel', 'dstchannel', 'disposition', 'duration', 'billsec',
 	'uniqueid', 'yuna_dir', 'yuna_trunk', 'yuna_did', 'yuna_rec',
+	// Appended only, so older lines still parse (missing fields are '').
+	// yuna_trunk is the trunk used last, yuna_in_trunk the one the call
+	// came in on: they differ for calls forwarded back out.
+	'yuna_in_trunk',
 ];
 
 function render_cdr_custom(m) {

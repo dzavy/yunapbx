@@ -77,7 +77,7 @@ export function history(opts) {
 		if (dir && r.yuna_dir != dir)
 			continue;
 		if (search != '' &&
-		    index(lc(join(' ', [ r.src, r.dst, r.clid, r.yuna_trunk, r.yuna_did ])), search) < 0)
+		    index(lc(join(' ', [ r.src, r.dst, r.clid, r.yuna_trunk, r.yuna_in_trunk, r.yuna_did ])), search) < 0)
 			continue;
 		push(rows, r);
 	}

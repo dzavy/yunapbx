@@ -225,17 +225,17 @@ reset
 gsm_in gsmfwd +420777000444
 wait_for 15 sh -c "asterisk -C /etc/peer/asterisk.conf -rx 'database get test prov_exten' 2>/dev/null | grep -q Value"
 expect "GSM call forwarded out through the SIP trunk" "$(pget prov_exten)" 420601234567
-# One channel: the outgoing leg's trunk replaces gsmfwd in the history.
+# One line in the history, with the trunk it came in on and the one it left by.
 # The row is written at hangup.
 fwd_row() {
 	ucode -e "
 import { history } from 'yunapbx.cdr';
 let r = filter(history({ limit: 50 }).rows, (x) => x.src == '0777000444')[0];
-print(r ? join(' ', [ r.src, r.dst, r.yuna_dir, r.yuna_trunk ]) : '', '\n');
+print(r ? join(' ', [ r.src, r.dst, r.yuna_dir, r.yuna_in_trunk, r.yuna_trunk ]) : '', '\n');
 " 2>&1
 }
 i=0; while [ -z "$(fwd_row | tr -d ' \n')" ] && [ $i -lt 15 ]; do sleep 1; i=$((i + 1)); done
-expect "forwarded GSM call in the history" "$(fwd_row)" "0777000444 0601234567 out prov"
+expect "forwarded GSM call in the history" "$(fwd_row)" "0777000444 0601234567 out gsmfwd prov"
 
 # chan_dongle hands a received SMS to sms@tr-gsm-in with SMS_BASE64 set; do
 # the same through a test context, as the asterisk user Asterisk runs as.

@@ -57,12 +57,14 @@ return view.extend({
 
 		rows.forEach(L.bind(function(c) {
 			var to = (c.yuna_dir == 'in' && c.yuna_did) ? c.yuna_did : c.dst;
+			// Came in on one trunk and went out on another: forwarded.
+			var fwd = c.yuna_in_trunk && c.yuna_trunk && c.yuna_in_trunk != c.yuna_trunk;
 			table.appendChild(E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td' }, c.start),
-				E('td', { 'class': 'td' }, DIRECTIONS[c.yuna_dir] || c.yuna_dir),
+				E('td', { 'class': 'td' }, fwd ? _('Forwarded') : (DIRECTIONS[c.yuna_dir] || c.yuna_dir)),
 				E('td', { 'class': 'td', 'title': c.clid }, c.src),
 				E('td', { 'class': 'td' }, to),
-				E('td', { 'class': 'td' }, c.yuna_trunk || '-'),
+				E('td', { 'class': 'td' }, fwd ? '%s → %s'.format(c.yuna_in_trunk, c.yuna_trunk) : (c.yuna_trunk || c.yuna_in_trunk || '-')),
 				E('td', { 'class': 'td' }, c.disposition),
 				E('td', { 'class': 'td' }, c.billsec ? '%d:%02d'.format(Math.floor(c.billsec / 60), c.billsec % 60) : '-'),
 				E('td', { 'class': 'td' }, c.recording ? E('button', {
@@ -106,7 +108,7 @@ return view.extend({
 			}, this));
 		}, this);
 		return step(0).then(function(rows) {
-			var cols = [ 'start', 'answer', 'end', 'yuna_dir', 'src', 'clid', 'dst', 'yuna_did', 'yuna_trunk', 'disposition', 'duration', 'billsec', 'yuna_rec' ];
+			var cols = [ 'start', 'answer', 'end', 'yuna_dir', 'src', 'clid', 'dst', 'yuna_did', 'yuna_in_trunk', 'yuna_trunk', 'disposition', 'duration', 'billsec', 'yuna_rec' ];
 			var lines = [ cols.join(',') ].concat(rows.map(function(c) {
 				return cols.map(function(k) { return csvCell(c[k]); }).join(',');
 			}));

@@ -496,6 +496,7 @@ function trunk_contexts(m, t) {
 	let main = [
 		'Set(CDR(yuna_dir)=in)',
 		`Set(CDR(yuna_trunk)=${n})`,
+		`Set(CDR(yuna_in_trunk)=${n})`,
 		`Set(CALLERID(num)=\${FILTER(${DIAL_CHARS},\${CALLERID(num)})})`,
 		...(dongle ? [] : [
 			'GotoIf($[${LEN(${YUNA_DID})}]?did)',
