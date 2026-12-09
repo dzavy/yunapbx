@@ -26,7 +26,8 @@ ok(parse_dest('phone:alice:x').error, 'phone takes no option');
 ok(parse_dest('hangup:maybe').error, 'bad hangup kind');
 ok(parse_dest('external:00420123').kind == 'external', 'external destination');
 ok(parse_dest('external:12a').error, 'external must be digits');
-ok(parse_dest('ringgroup:sales').error, 'ring groups come later');
+is(parse_dest('ringgroup:sales'), { kind: 'ringgroup', target: 'sales', option: null }, 'ring group destination');
+ok(parse_dest('conference:board:x').error, 'conference takes no option');
 ok(parse_dest('nope').error, 'missing target');
 
 done();

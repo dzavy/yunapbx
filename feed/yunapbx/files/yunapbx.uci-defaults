@@ -3,7 +3,7 @@
 #
 # First-boot / install setup for YunaPBX. Runs once from /etc/uci-defaults.
 
-MANAGED="pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf"
+MANAGED="pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf"
 ASTDIR=/etc/asterisk
 LIVE=/var/etc/yunapbx
 

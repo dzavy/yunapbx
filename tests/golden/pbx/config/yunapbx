@@ -33,6 +33,7 @@ config phone 'alice'
 	option number '201'
 	option name 'Alice Smith'
 	option secret 'Xk9pQ2mZ7vLwT4'
+	option allow_record '1'
 	option vm_pin '4711'
 	option vm_email 'alice@example.com'
 	list route 'national'
@@ -148,5 +149,162 @@ config timeframe 'office_hours'
 
 config timeswitch 'daynight'
 	option timeframe 'office_hours'
-	option dest_in 'phone:reception'
+	option dest_in 'ivr:main'
 	option dest_out 'voicemail:reception'
+
+config ringgroup 'sales'
+	option number '600'
+	option name 'Sales'
+	option strategy 'rrmemory'
+	list member 'alice'
+	list member 'bob'
+	list member 'old'
+	option member_timeout '15'
+	option timeout '45'
+	option moh 'jazz'
+	option announce_position '1'
+	option dest_timeout 'voicemail:alice'
+	option dest_empty 'phone:reception'
+
+config ringgroup 'support'
+	option number '601'
+	option name 'Support'
+	list member 'reception'
+	option timeout '0'
+
+config conference 'board'
+	option number '800'
+	option name 'Board room'
+	option pin '1234'
+	option admin_pin '9876'
+	option wait_for_admin '1'
+	option end_when_admin_leaves '1'
+
+config conference 'open'
+	option number '801'
+	option name 'Open room'
+	option moh_when_alone '0'
+	option announce_join '1'
+
+config ivr 'main'
+	option number '700'
+	option name 'Main menu'
+	option dial_ext '1'
+	option timeout '6'
+	option retries '2'
+	option sound_invalid 'not_valid'
+	option dest_timeout 'ringgroup:sales'
+	option dest_fail 'hangup:busy'
+
+config ivr_action
+	option ivr 'main'
+	option type 'if_time'
+	option timeframe 'office_hours'
+	option dest 'ivr:hours'
+
+config ivr_action
+	option ivr 'main'
+	option type 'play'
+	option sound 'welcome'
+
+config ivr_action
+	option ivr 'main'
+	option type 'play'
+	option sound 'system:vm-intro'
+	option interruptible '0'
+
+config ivr_action
+	option ivr 'main'
+	option type 'wait'
+	option seconds '2'
+
+config ivr_option
+	option ivr 'main'
+	option key '1'
+	option dest 'ringgroup:sales'
+
+config ivr_option
+	option ivr 'main'
+	option key '0'
+	option dest 'phone:reception'
+
+config ivr_option
+	option ivr 'main'
+	option key '*'
+	option dest 'conference:board'
+
+config ivr 'hours'
+	option name 'Open hours'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'pin'
+	option pin '4321'
+	option dest_fail 'hangup:congestion'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'read_digits'
+	option var 'code'
+	option max '3'
+	option beep '1'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'say_digits'
+	option value '${code}'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'set_var'
+	option name 'greeting'
+	option value 'hello world'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'set_cid'
+	option part 'number'
+	option mode 'prepend'
+	option value '9'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'if'
+	option var 'code'
+	option op '>'
+	option value '500'
+	option dest 'conference:open'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'if'
+	option var 'code'
+	option value '${greeting}'
+	option dest 'external:0601234567'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'say_number'
+	option value '42'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'wait'
+	option seconds '3'
+	option interruptible '0'
+
+config ivr_action
+	option ivr 'hours'
+	option type 'hangup'
+	option cause 'busy'
+
+config moh 'jazz'
+	option name 'Jazz'
+	option random '1'
+
+config parking 'parking'
+	option enabled '1'
+	option number '70'
+	option first '71'
+	option last '79'
+	option timeout '60'

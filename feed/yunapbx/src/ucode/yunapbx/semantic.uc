@@ -7,6 +7,7 @@
 
 import { parse as parse_dest, check_target } from 'yunapbx.dest';
 import { parse_interval } from 'yunapbx.timeframe';
+import { internal_numbers, parking_slots, moh_classes } from 'yunapbx.model';
 
 function names(list) {
 	let out = {};
@@ -37,24 +38,10 @@ function check_sip(model, err) {
 }
 
 function check_phones(model, err) {
-	let s = model.settings;
 	let routes = names(model.route);
-	let seen = {};
-	let emergency = {};
-	for (let e in model.emergency)
-		emergency[e.number] = true;
 
 	for (let ph in model.phone) {
 		let n = ph['.name'];
-		let len = length(ph.number);
-		if (len < s.ext_min_len || len > s.ext_max_len)
-			err(n, 'number', `must have ${s.ext_min_len} to ${s.ext_max_len} digits (see settings)`);
-		else if (seen[ph.number])
-			err(n, 'number', `is already used by phone "${seen[ph.number]}"`);
-		else if (emergency[ph.number])
-			err(n, 'number', 'is an emergency number');
-		seen[ph.number] = n;
-
 		if (ph.secret == ph.number || ph.secret == n)
 			err(n, 'secret', 'must not be the same as the number or name');
 		if (ph.voicemail && ph.vm_pin == null)
@@ -64,6 +51,138 @@ function check_phones(model, err) {
 		for (let r in ph.route)
 			if (!routes[r])
 				err(n, 'route', `route "${r}" does not exist`);
+	}
+}
+
+// One number space for phones, ring groups, conferences, IVRs and parking.
+function check_numbers(model, err) {
+	let s = model.settings;
+	let taken = {};
+	for (let e in model.emergency)
+		taken[e.number] = 'an emergency number';
+
+	let p = model.parking;
+	if (p.enabled) {
+		if (length(p.first) != length(p.last) || p.first > p.last)
+			err('parking', 'last', 'must have as many digits as first and not be lower');
+		else if (int(p.last) - int(p.first) >= 100)
+			err('parking', 'last', 'at most 100 parking slots');
+		else {
+			for (let slot in parking_slots(model))
+				taken[slot] = 'a parking slot';
+			if (taken[p.number])
+				err('parking', 'number', `is ${taken[p.number]}`);
+			taken[p.number] = 'the parking number';
+		}
+	}
+
+	for (let x in internal_numbers(model)) {
+		let num = x[0], kind = x[1], n = x[2];
+		let len = length(num);
+		if (len < s.ext_min_len || len > s.ext_max_len)
+			err(n, 'number', `must have ${s.ext_min_len} to ${s.ext_max_len} digits (see settings)`);
+		else if (taken[num])
+			err(n, 'number', `is already used: ${taken[num]}`);
+		taken[num] = `${kind} "${n}"`;
+	}
+}
+
+function check_ringgroups(model, err, warn) {
+	let phones = names(model.phone);
+	let classes = {};
+	for (let c in moh_classes(model))
+		classes[c['.name']] = true;
+
+	for (let rg in model.ringgroup) {
+		let n = rg['.name'];
+		let seen = {};
+		for (let m in rg.member) {
+			if (!phones[m])
+				err(n, 'member', `phone "${m}" does not exist`);
+			else if (!phones[m].enabled)
+				warn(n, 'member', `phone "${m}" is disabled and is left out`);
+			else if (seen[m])
+				err(n, 'member', `phone "${m}" is listed twice`);
+			seen[m] = true;
+		}
+		if (rg.moh != null && !classes[rg.moh])
+			err(n, 'moh', `music on hold class "${rg.moh}" does not exist`);
+	}
+
+	for (let c in model.conference)
+		if (c.pin != null && c.pin == c.admin_pin)
+			err(c['.name'], 'admin_pin', 'must differ from the PIN');
+}
+
+// Options each IVR action type needs; the rest are ignored for that type.
+const IVR_ACTIONS = {
+	play:        [ 'sound' ],
+	wait:        [ 'seconds' ],
+	say_digits:  [ 'value' ],
+	say_number:  [ 'value' ],
+	set_var:     [ 'name', 'value' ],
+	set_cid:     [ 'part', 'value' ],
+	read_digits: [ 'var' ],
+	if:          [ 'var', 'value', 'dest' ],
+	if_time:     [ 'timeframe', 'dest' ],
+	pin:         [ 'pin' ],
+	goto:        [ 'dest' ],
+	hangup:      [],
+};
+
+function is_var_ref(v) {
+	return match(v, /^\$\{/) != null;
+}
+
+function check_ivrs(model, err) {
+	let ivrs = names(model.ivr);
+	let tfs = names(model.timeframe);
+
+	for (let a in model.ivr_action) {
+		let n = a['.name'];
+		if (!ivrs[a.ivr])
+			err(n, 'ivr', `IVR "${a.ivr}" does not exist`);
+		let missing = false;
+		for (let opt in IVR_ACTIONS[a.type])
+			if (a[opt] == null) {
+				err(n, opt, `is required for action type ${a.type}`);
+				missing = true;
+			}
+		if (missing)
+			continue;
+		let v = a.value;
+		switch (a.type) {
+		case 'say_digits':
+		case 'say_number':
+			if (!is_var_ref(v) && !match(v, /^[0-9]{1,18}$/))
+				err(n, 'value', 'must be digits or ${NAME}');
+			break;
+		case 'set_cid':
+			if (a.part == 'number' && !is_var_ref(v) && !match(v, /^[0-9*#+]{1,32}$/))
+				err(n, 'value', 'a caller ID number may only contain digits, *, # and +');
+			break;
+		case 'if':
+			if ((a.op == '<' || a.op == '>') && !match(v, /^[0-9]{1,18}$/))
+				err(n, 'value', 'must be a number for < and >');
+			break;
+		case 'if_time':
+			if (!tfs[a.timeframe])
+				err(n, 'timeframe', `timeframe "${a.timeframe}" does not exist`);
+			break;
+		}
+	}
+
+	let keys_seen = {};
+	for (let o in model.ivr_option) {
+		let n = o['.name'];
+		if (!ivrs[o.ivr]) {
+			err(n, 'ivr', `IVR "${o.ivr}" does not exist`);
+			continue;
+		}
+		let k = `${o.ivr}/${o.key}`;
+		if (keys_seen[k])
+			err(n, 'key', `key ${o.key} is already used in IVR "${o.ivr}"`);
+		keys_seen[k] = true;
 	}
 }
 
@@ -169,6 +288,38 @@ function all_dests(model) {
 		push(out, [ ts['.name'], 'dest_in', ts.dest_in ]);
 		push(out, [ ts['.name'], 'dest_out', ts.dest_out ]);
 	}
+	for (let list in [ model.ringgroup, model.ivr, model.ivr_action ])
+		for (let x in list)
+			for (let opt in [ 'dest_timeout', 'dest_empty', 'dest_fail' ])
+				if (x[opt] != null)
+					push(out, [ x['.name'], opt, x[opt] ]);
+	for (let a in model.ivr_action)
+		if (a.dest != null && a.type in [ 'if', 'if_time', 'goto' ])
+			push(out, [ a['.name'], 'dest', a.dest ]);
+	for (let o in model.ivr_option)
+		push(out, [ o['.name'], 'dest', o.dest ]);
+	return out;
+}
+
+// Jumps taken without waiting for the caller: time switches always, and
+// an IVR's goto actions when nothing before them plays, waits or reads.
+// A loop of these would spin forever.
+function instant_jumps(model) {
+	let out = {};
+	for (let ts in model.timeswitch)
+		out[`timeswitch:${ts['.name']}`] = [ ts.dest_in, ts.dest_out ];
+	for (let ivr in model.ivr) {
+		let key = `ivr:${ivr['.name']}`;
+		out[key] = [];
+		for (let a in model.ivr_action) {
+			if (a.ivr != ivr['.name'])
+				continue;
+			if (a.type in [ 'play', 'wait', 'read_digits', 'pin', 'say_digits', 'say_number' ])
+				break;
+			if (a.type in [ 'goto', 'if', 'if_time' ])
+				push(out[key], a.dest);
+		}
+	}
 	return out;
 }
 
@@ -180,25 +331,26 @@ function check_dests(model, err) {
 			err(x[0], x[1], msg);
 	}
 
-	// Time switches may point to other time switches; refuse loops.
-	let ts = names(model.timeswitch);
-	for (let start in model.timeswitch) {
-		let seen = {}, todo = [ start['.name'] ];
+	// Refuse loops of jumps that never wait for the caller.
+	let jumps = instant_jumps(model);
+	for (let start in keys(jumps)) {
+		let seen = {}, todo = [ start ];
 		while (length(todo)) {
 			let cur = pop(todo);
 			if (seen[cur])
 				continue;
 			seen[cur] = true;
-			for (let v in [ ts[cur]?.dest_in, ts[cur]?.dest_out ]) {
+			for (let v in jumps[cur]) {
 				let d = parse_dest(v);
-				if (d.kind != 'timeswitch')
+				let next = `${d.kind}:${d.target}`;
+				if (!jumps[next])
 					continue;
-				if (d.target == start['.name']) {
-					err(start['.name'], null, 'time switches refer to each other in a loop');
+				if (next == start) {
+					err(split(start, ':')[1], null, 'destinations refer to each other in a loop');
 					todo = [];
 					break;
 				}
-				push(todo, d.target);
+				push(todo, next);
 			}
 		}
 	}
@@ -207,6 +359,9 @@ function check_dests(model, err) {
 export function semantic_checks(model, err, warn) {
 	check_sip(model, err);
 	check_phones(model, err);
+	check_numbers(model, err);
+	check_ringgroups(model, err, warn);
+	check_ivrs(model, err);
 	check_trunks(model, err);
 	check_routes(model, err);
 	check_inbound(model, err);

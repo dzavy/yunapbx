@@ -62,6 +62,20 @@ for t in "$ROOT"/tests/unit/*_test.uc; do
 	fi
 done
 
+# The Asterisk files the generator writes must be the ones the package
+# replaces with include stubs on install and restores on removal.
+sorted_words() { tr ' ' '\n' | grep . | sort | tr '\n' ' '; }
+rendered=$(grep -o "^	\[ '[a-z_]*\.conf'" "$ROOT/feed/yunapbx/src/ucode/yunapbx/render.uc" |
+	sed "s/.*'\(.*\)'/\1/" | tr '\n' ' ' | sorted_words)
+stubbed=$(sed -n 's/^MANAGED="\(.*\)"/\1/p' "$ROOT/feed/yunapbx/files/yunapbx.uci-defaults" | sorted_words)
+restored=$(sed -n 's/^.*for f in \(.*\.conf\); do.*/\1/p' "$ROOT/feed/yunapbx/Makefile" | sorted_words)
+if [ -n "$rendered" ] && [ "$rendered" = "$stubbed" ] && [ "$rendered" = "$restored" ]; then
+	pass "managed-files-in-sync"
+else
+	fail "managed-files-in-sync"
+	printf '    render.uc:     %s\n    uci-defaults:  %s\n    Makefile prerm: %s\n' "$rendered" "$stubbed" "$restored"
+fi
+
 # --- 2. golden files ---------------------------------------------------------
 for case in "$ROOT"/tests/golden/*/; do
 	name=$(basename "$case")
@@ -153,6 +167,12 @@ apply apply
 check_status invalid-rejected error
 if diff -r "$A/live-before" "$LIVE" > /dev/null; then pass "apply/invalid-leaves-live-untouched"; else fail "apply/invalid-leaves-live-untouched"; fi
 
+# 4d2. config uci cannot parse: an error, never an empty PBX.
+printf "config phone 'a'\n\toption number '201'\nconfig trunk 'a'\n\toption name 'x'\n" > "$A/config/yunapbx"
+apply apply
+check_status syntax-error-rejected error
+if diff -r "$A/live-before" "$LIVE" > /dev/null && grep -q 'syntax error' "$A/result.json"; then pass "apply/syntax-error-leaves-live-untouched"; else fail "apply/syntax-error-leaves-live-untouched"; sed 's/^/    /' "$A/result.json"; fi
+
 # 4e. reload failure: rolled back to the previous files.
 use_case minimal
 export FAKE_AST_FAIL=res_pjsip
@@ -188,10 +208,12 @@ use_case minimal
 sed -i "s|option storage ''|option storage '/mnt/usb/pbx'|" "$A/config/yunapbx"
 mkdir -p "$R/mnt/usb/pbx"
 apply apply --root "$R" --no-reload
-check_status storage unchanged
+# Music on hold and recorded sounds move to the storage too.
+check_status storage ok
 if [ "$(readlink "$R/var/spool/asterisk/voicemail")" = /mnt/usb/pbx/voicemail ] \
 	&& [ "$(readlink "$R/var/lib/asterisk/astdb.sqlite3")" = /mnt/usb/pbx/astdb.sqlite3 ] \
-	&& [ -d "$R/mnt/usb/pbx/cdr-custom" ]; then
+	&& [ -d "$R/mnt/usb/pbx/cdr-custom" ] \
+	&& [ -d "$R/mnt/usb/pbx/sounds" ] && [ -d "$R/mnt/usb/pbx/moh/default" ]; then
 	pass "apply/storage-links"
 else
 	fail "apply/storage-links"; ls -lR "$R" | sed 's/^/    /'
@@ -201,7 +223,7 @@ if [ -d "$R/mnt/usb/pbx/voicemail/default" ] && [ "$(cat "$R/mnt/usb/pbx/astdb.s
 # 4i. storage directory missing (disk not mounted): warning, no links.
 rm -rf "$R" && mkdir -p "$R"
 apply apply --root "$R" --no-reload
-if [ ! -e "$R/var/spool/asterisk/voicemail" ] && grep -q 'does not exist' "$A/result.json"; then
+if [ ! -e "$R/var/spool/asterisk/voicemail" ] && [ ! -e "$R/mnt/usb/pbx" ] && grep -q 'does not exist' "$A/result.json"; then
 	pass "apply/storage-not-mounted"
 else
 	fail "apply/storage-not-mounted"; sed 's/^/    /' "$A/result.json"

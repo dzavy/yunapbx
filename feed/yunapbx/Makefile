@@ -30,6 +30,14 @@ define Package/yunapbx
 	+asterisk-app-authenticate \
 	+asterisk-app-directed-pickup \
 	+asterisk-app-voicemail \
+	+asterisk-app-queue \
+	+asterisk-app-confbridge \
+	+asterisk-bridge-softmix \
+	+asterisk-res-parking \
+	+asterisk-app-read \
+	+asterisk-app-record \
+	+asterisk-res-clioriginate \
+	+sox \
 	+asterisk-func-db \
 	+asterisk-func-cut \
 	+asterisk-func-dialplan \
@@ -94,7 +102,7 @@ define Package/yunapbx/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/yunapbx disable
-for f in pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf; do
+for f in pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf; do
 	[ -f "/etc/asterisk/$$f.yunapbx-orig" ] && mv "/etc/asterisk/$$f.yunapbx-orig" "/etc/asterisk/$$f"
 done
 exit 0

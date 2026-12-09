@@ -102,6 +102,8 @@ export const SCHEMA = {
 			vm_email:      { check: C.email },
 			allow_forward: { check: C.bool, type: 'bool', default: '1' },
 			allow_dnd:     { check: C.bool, type: 'bool', default: '1' },
+			// May record sounds with *55<n>.
+			allow_record:  { check: C.bool, type: 'bool', default: '0' },
 		},
 	},
 
@@ -195,6 +197,113 @@ export const SCHEMA = {
 			name:     { check: C.label },
 			interval: { check: check_interval, list: true },
 			exclude:  { check: check_interval, list: true },
+		},
+	},
+
+	// Asterisk Queue() with static members (spec 3.9).
+	ringgroup: {
+		named: true,
+		options: {
+			number:            { check: C.extension, required: true },
+			name:              { check: C.label, required: true },
+			strategy:          { check: oneof('ringall', 'rrmemory', 'leastrecent', 'fewestcalls', 'random', 'linear'), default: 'ringall' },
+			member:            { check: C.ref, list: true, required: true },
+			member_timeout:    { check: uint(5, 300), type: 'int', default: '20' },
+			// Seconds before giving up; 0 = no limit.
+			timeout:           { check: uint(0, 3600), type: 'int', default: '60' },
+			// Music on hold class while waiting; empty = ringing.
+			moh:               { check: C.ref },
+			announce_position: { check: C.bool, type: 'bool', default: '0' },
+			dest_timeout:      { check: C.dest },
+			dest_empty:        { check: C.dest },
+		},
+	},
+
+	// ConfBridge room (spec 3.11).
+	conference: {
+		named: true,
+		options: {
+			number:                { check: C.extension, required: true },
+			name:                  { check: C.label, required: true },
+			pin:                   { check: C.pin },
+			admin_pin:             { check: C.pin },
+			max_members:           { check: uint(2, 100), type: 'int', default: '20' },
+			moh_when_alone:        { check: C.bool, type: 'bool', default: '1' },
+			announce_join:         { check: C.bool, type: 'bool', default: '0' },
+			wait_for_admin:        { check: C.bool, type: 'bool', default: '0' },
+			end_when_admin_leaves: { check: C.bool, type: 'bool', default: '0' },
+			admin_only_talk:       { check: C.bool, type: 'bool', default: '0' },
+		},
+	},
+
+	// IVR menu (spec 3.10); its actions and options are ivr_action and
+	// ivr_option sections referring to it, in config order.
+	ivr: {
+		named: true,
+		options: {
+			number:        { check: C.extension },
+			name:          { check: C.label, required: true },
+			dial_ext:      { check: C.bool, type: 'bool', default: '0' },
+			timeout:       { check: uint(1, 60), type: 'int', default: '5' },
+			retries:       { check: uint(1, 10), type: 'int', default: '3' },
+			sound_invalid: { check: C.sound },
+			dest_timeout:  { check: C.dest },
+			dest_fail:     { check: C.dest },
+		},
+	},
+
+	// Which options apply depends on the type (IVR_ACTIONS in semantic.uc).
+	ivr_action: {
+		options: {
+			ivr:           { check: C.ref, required: true },
+			type:          { check: oneof('play', 'wait', 'say_digits', 'say_number', 'set_var', 'set_cid', 'read_digits', 'if', 'if_time', 'pin', 'goto', 'hangup'), required: true },
+			sound:         { check: C.sound },
+			interruptible: { check: C.bool, type: 'bool', default: '1' },
+			seconds:       { check: uint(1, 60), type: 'int' },
+			value:         { check: C.ivr_value },
+			name:          { check: C.varname },
+			var:           { check: C.varname },
+			part:          { check: oneof('name', 'number') },
+			mode:          { check: oneof('set', 'prepend', 'append'), default: 'set' },
+			max:           { check: uint(1, 20), type: 'int', default: '1' },
+			beep:          { check: C.bool, type: 'bool', default: '0' },
+			op:            { check: oneof('=', '!=', '<', '>'), default: '=' },
+			timeframe:     { check: C.ref },
+			pin:           { check: C.pin },
+			dest:          { check: C.dest },
+			dest_fail:     { check: C.dest },
+			cause:         { check: oneof('normal', 'busy', 'congestion'), default: 'normal' },
+		},
+	},
+
+	ivr_option: {
+		options: {
+			ivr:  { check: C.ref, required: true },
+			key:  { check: C.dtmf_key, required: true },
+			dest: { check: C.dest, required: true },
+		},
+	},
+
+	// Music on hold class; files are in <media>/moh/<name> (spec 3.13).
+	// "default" always exists, with or without a section.
+	moh: {
+		named: true,
+		options: {
+			name:   { check: C.label },
+			random: { check: C.bool, type: 'bool', default: '0' },
+		},
+	},
+
+	// Call parking (res_parking): calls transferred to "number" are parked
+	// in the slots first..last and can be picked up by dialling the slot.
+	parking: {
+		singleton: true,
+		options: {
+			enabled: { check: C.bool, type: 'bool', default: '0' },
+			number:  { check: C.extension, default: '70' },
+			first:   { check: C.extension, default: '71' },
+			last:    { check: C.extension, default: '78' },
+			timeout: { check: uint(10, 3600), type: 'int', default: '45' },
 		},
 	},
 

@@ -55,6 +55,7 @@ function phone_blocks(m, ph) {
 		[ 'set_var', `YUNA_OUTCID=${outbound_cid(m, ph) ?? ''}` ],
 		[ 'set_var', `YUNA_FWD=${ph.allow_forward ? 1 : 0}` ],
 		[ 'set_var', `YUNA_DND=${ph.allow_dnd ? 1 : 0}` ],
+		[ 'set_var', `YUNA_REC=${ph.allow_record ? 1 : 0}` ],
 	];
 
 	return [

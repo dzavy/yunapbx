@@ -13,6 +13,7 @@ import { validate } from 'yunapbx.validate';
 import { render, file_meta } from 'yunapbx.render';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as asterisk from 'yunapbx.asterisk';
+import { sound_dir, moh_dir, moh_classes } from 'yunapbx.model';
 import { read_file, write_file, chown_names, is_dir, mkdir_p, rm_rf, list_files, run, shell_quote } from 'yunapbx.util';
 
 export const DEFAULTS = {
@@ -47,9 +48,14 @@ function opts_with_defaults(opts) {
 	return o;
 }
 
+// A missing config is an empty one; a config uci cannot parse is an error,
+// never an empty PBX (applying that would drop every phone).
 export function load(o) {
 	let c = cursor(o.confdir, o.savedir);
-	return c.get_all('yunapbx');
+	let all = c.get_all('yunapbx');
+	if (all == null && match(c.error() ?? '', /parse/i))
+		die(`syntax error in ${o.confdir}/yunapbx (${c.error()})`);
+	return all;
 };
 
 function issue(message) {
@@ -84,6 +90,24 @@ function ensure_runtime_dirs(o) {
 		if (fs.lstat(o.root + d) != null)
 			continue;
 		mkdir_p(o.root + d, 488);  // 0750
+		chown_names(o.root + d, 'asterisk:asterisk');
+	}
+}
+
+// Directories for uploaded and recorded sounds and music on hold. Asterisk
+// writes recordings (*55) itself, so it owns them. Nothing is created on a
+// storage path whose disk is not mounted.
+function ensure_media_dirs(o, model) {
+	let storage = model.settings.storage;
+	if (storage != null && !is_dir(o.root + storage))
+		return;
+	let dirs = [ sound_dir(model) ];
+	for (let c in moh_classes(model))
+		push(dirs, moh_dir(model, c['.name']));
+	for (let d in dirs) {
+		if (is_dir(o.root + d))
+			continue;
+		mkdir_p(o.root + d, 493);  // 0755
 		chown_names(o.root + d, 'asterisk:asterisk');
 	}
 }
@@ -276,7 +300,9 @@ export function apply(opts) {
 		return save_report(o, report);
 	}
 
-	if (setup_storage(o, v.model, report.warnings) && o.reload && asterisk.running(o.asterisk))
+	let storage_changed = setup_storage(o, v.model, report.warnings);
+	ensure_media_dirs(o, v.model);
+	if (storage_changed && o.reload && asterisk.running(o.asterisk))
 		push(report.warnings, { section: 'settings', option: 'storage',
 			message: 'Storage location changed; restart Asterisk to move its database there' });
 
