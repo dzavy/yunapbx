@@ -106,6 +106,10 @@ function soundsTable(res) {
 			E('td', { 'class': 'td' }, x.missing ? '-' : seconds(x.seconds)),
 			E('td', { 'class': 'td' }, (x.used_by || []).join(', ') || '-'),
 			E('td', { 'class': 'td cbi-section-actions' }, E('div', {}, [
+				x.missing ? '' : E('button', { 'class': 'btn', 'click': ui.createHandlerFn(this, function() {
+					return common.playMedia('sound', x.name);
+				}) }, _('Play')),
+				' ',
 				E('button', { 'class': 'btn cbi-button-action', 'click': function() { soundUpload(x.name); } },
 					x.missing ? _('Upload') : _('Replace')),
 				' ',
@@ -139,13 +143,16 @@ function mohTables(res) {
 			return E('tr', { 'class': 'tr' }, [
 				E('td', { 'class': 'td' }, f.name),
 				E('td', { 'class': 'td' }, seconds(f.seconds)),
-				E('td', { 'class': 'td cbi-section-actions' }, E('div', {}, E('button', {
+				E('td', { 'class': 'td cbi-section-actions' }, E('div', {}, [ E('button', {
+					'class': 'btn',
+					'click': ui.createHandlerFn(this, function() { return common.playMedia('moh', c.name + '/' + f.name); })
+				}, _('Play')), ' ', E('button', {
 					'class': 'btn cbi-button-remove',
 					'click': ui.createHandlerFn(this, function() {
 						if (confirm(_('Delete "%s"?').format(f.name)))
 							return act(callMohDelete(c.name, f.name));
 					})
-				}, _('Delete'))))
+				}, _('Delete')) ]))
 			]);
 		});
 		return E('div', { 'class': 'cbi-section' }, [

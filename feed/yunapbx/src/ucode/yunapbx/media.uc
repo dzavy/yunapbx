@@ -327,3 +327,150 @@ export function moh_delete(opts, cls, file) {
 	moh_reload(o);
 	return { deleted: file };
 };
+
+// --- playback in the browser ---------------------------------------------------------
+//
+// LuCI downloads files with cgi-download, which follows symbolic links. The
+// media folders belong to the asterisk user, so they are never readable
+// through the ACL: fetch() checks the file and copies it into a folder only
+// root can write, and the ACL allows reading that folder alone.
+
+export const DOWNLOAD_DIR = '/tmp/yunapbx-download';
+const MAX_FETCH = 64 * 1024 * 1024;
+const RECORDING_RE = /^[0-9]{4}\/[0-9]{2}\/[0-9]{2}\/[0-9A-Za-z*#+._-]{1,128}\.wav$/;
+
+function recordings_dir(o, cfg) {
+	let storage = settings(cfg).storage;
+	if (storage == null || storage == '')
+		return { error: 'Call recording needs storage' };
+	if (!is_dir(o.root + storage))
+		return { error: `Storage directory ${storage} is not available (is the disk mounted?)` };
+	return { dir: `${o.root}${storage}/recordings` };
+}
+
+// kind "sound" (name: sound name), "moh" (name: "<class>/<file>") or
+// "recording" (name: "YYYY/MM/DD/<file>.wav", as in the call history).
+// Returns { path } of a copy LuCI may read, or { error }.
+export function fetch(opts, kind, name) {
+	let o = options(opts);
+	let cfg = config(o);
+	let base, rel;
+	if (type(name) != 'string')
+		return { error: 'Invalid name' };
+	switch (kind) {
+	case 'sound': {
+		if (!match(name, NAME_RE))
+			return { error: 'Invalid sound name' };
+		let m = media(o, cfg);
+		if (m.error)
+			return m;
+		base = `${m.dir}/sounds`;
+		rel = `${name}.wav`;
+		break;
+	}
+	case 'moh': {
+		let p = match(name, /^([a-z0-9_]{1,24})\/([A-Za-z0-9_-][A-Za-z0-9_.-]{0,63})$/);
+		if (!p || !(p[1] in moh_class_names(cfg)))
+			return { error: 'Invalid file name' };
+		let m = media(o, cfg);
+		if (m.error)
+			return m;
+		base = `${m.dir}/moh/${p[1]}`;
+		rel = p[2];
+		break;
+	}
+	case 'recording': {
+		if (!match(name, RECORDING_RE) || index(name, '..') >= 0)
+			return { error: 'Invalid recording name' };
+		let r = recordings_dir(o, cfg);
+		if (r.error)
+			return r;
+		base = r.dir;
+		rel = name;
+		break;
+	}
+	default:
+		return { error: 'Invalid kind' };
+	}
+
+	// The real path must be a regular file inside the real base folder.
+	let real_base = fs.realpath(base);
+	let real = fs.realpath(`${base}/${rel}`);
+	let st = real ? fs.lstat(real) : null;
+	if (!real_base || !real || index(real, real_base + '/') != 0 || st?.type != 'file')
+		return { error: 'No such file' };
+	if (st.size > MAX_FETCH)
+		return { error: 'The file is too large to play here' };
+
+	let dl = o.root + DOWNLOAD_DIR;
+	if (!is_dir(dl))
+		mkdir_p(dl, 448);   // 0700, root
+	// One file at a time: this is RAM.
+	for (let f in (fs.lsdir(dl) ?? []))
+		fs.unlink(`${dl}/${f}`);
+	let out = `${dl}/${kind}.wav`;
+	let src = fs.open(real, 'r');
+	let dst = fs.open(out, 'w');
+	if (!src || !dst)
+		return { error: 'Unable to read the file' };
+	fs.chmod(out, 384);   // 0600
+	let chunk;
+	while ((chunk = src.read(65536)) != null && length(chunk))
+		dst.write(chunk);
+	src.close();
+	dst.close();
+	return { path: `${DOWNLOAD_DIR}/${kind}.wav`, size: st.size };
+};
+
+// --- recordings ------------------------------------------------------------------------
+
+// Delete recordings older than recording.keep_days (0 = keep) and the
+// day folders that become empty. Run daily from cron by yunapbx-recording.
+export function cleanup(opts) {
+	let o = options(opts);
+	let cfg = config(o);
+	let days = 90;
+	for (let n, s in cfg)
+		if (s['.type'] == 'recording' && s.keep_days != null && match(s.keep_days, /^[0-9]+$/))
+			days = int(s.keep_days);
+	let r = recordings_dir(o, cfg);
+	if (r.error)
+		return { deleted: 0, error: r.error };
+	if (days == 0 || !is_dir(r.dir))
+		return { deleted: 0 };
+	let limit = (o.now ?? time()) - days * 86400;
+	let deleted = 0;
+	// YYYY/MM/DD folders, as written by the dialplan (yuna-rec).
+	for (let y in (fs.lsdir(r.dir) ?? [])) {
+		if (!match(y, /^[0-9]{4}$/)) continue;
+		for (let mo in (fs.lsdir(`${r.dir}/${y}`) ?? [])) {
+			if (!match(mo, /^[0-9]{2}$/)) continue;
+			for (let d in (fs.lsdir(`${r.dir}/${y}/${mo}`) ?? [])) {
+				let dir = `${r.dir}/${y}/${mo}/${d}`;
+				if (!match(d, /^[0-9]{2}$/) || !is_dir(dir)) continue;
+				for (let f in (fs.lsdir(dir) ?? [])) {
+					let st = fs.lstat(`${dir}/${f}`);
+					if (st && st.type != 'directory' && st.mtime < limit && fs.unlink(`${dir}/${f}`))
+						deleted++;
+				}
+				fs.rmdir(dir);   // only succeeds when empty
+			}
+			fs.rmdir(`${r.dir}/${y}/${mo}`);
+		}
+		fs.rmdir(`${r.dir}/${y}`);
+	}
+	return { deleted: deleted, keep_days: days };
+};
+
+// Recording file names (relative to the recordings folder) that exist.
+export function existing_recordings(opts, names) {
+	let o = options(opts);
+	let r = recordings_dir(o, config(o));
+	let out = {};
+	if (r.error)
+		return out;
+	for (let n in names)
+		if (match(n, RECORDING_RE) && fs.stat(`${r.dir}/${n}`)?.type == 'file')
+			out[n] = true;
+	return out;
+};

@@ -50,6 +50,7 @@ expect() { # name got want [details]
 
 # --- PBX with the e2e configuration -------------------------------------------
 cp /usr/local/share/yunapbx-test/e2e.uci /etc/config/yunapbx
+mkdir -p /mnt/pbx
 yunapbx-gen apply > /tmp/e2e-apply.json || { fail "apply e2e config" "$(cat /tmp/e2e-apply.json)"; exit 1; }
 
 mkdir -p /var/run/peer /var/log/peer /var/lib/peer /var/spool/peer /var/cache/peer
@@ -168,10 +169,30 @@ parked 291 && fail "parking: slot free again" "$(pbx 'parking show default')" ||
 peer "channel request hangup all" >/dev/null
 
 reset
-rm -f /etc/yunapbx/sounds/1.wav
+rm -f /mnt/pbx/sounds/1.wav
 st=$(call_talk alice '*551' 6)
 expect "record sound by phone: answered" "$st" ANSWER
-if wait_for 10 test -s /etc/yunapbx/sounds/1.wav; then pass "record sound by phone: stored"; else fail "record sound by phone: stored" "$(ls -l /etc/yunapbx/sounds 2>&1)"; fi
+if wait_for 10 test -s /mnt/pbx/sounds/1.wav; then pass "record sound by phone: stored"; else fail "record sound by phone: stored" "$(ls -l /mnt/pbx/sounds 2>&1)"; fi
+
+# --- call recording (yunapbx-recording) ------------------------------------------
+# alice records her outgoing calls, bob the calls to him: alice calling bob
+# is recorded once, not twice.
+recs() { find /mnt/pbx/recordings -name '*-201-202-*.wav' 2>/dev/null | sort; }
+before=$(recs)
+reset
+st=$(call_talk alice 202 4)
+new_recs() { recs | grep -vxF "$before"; }
+has_audio() { [ -n "$(new_recs)" ] && [ "$(wc -c < "$(new_recs | head -1)")" -gt 8000 ]; }
+if [ "$st" = ANSWER ] && wait_for 10 has_audio; then pass "call recorded"; else fail "call recorded" "$(ls -l $(new_recs) 2>&1)"; fi
+expect "call recorded once" "$(new_recs | wc -l)" 1
+rec=$(ucode -e "
+import { history } from 'yunapbx.cdr';
+import * as media from 'yunapbx.media';
+let r = filter(history({ limit: 20 }).rows, (x) => x.yuna_rec != '')[0];
+let f = media.fetch(null, 'recording', r?.yuna_rec);
+print(r?.dst, ' ', length(keys(media.existing_recordings(null, [ r?.yuna_rec ]))), ' ', f.path ?? f.error, '\n');
+" 2>&1)
+expect "recording linked from call history and playable" "$rec" "202 1 /tmp/yunapbx-download/recording.wav"
 
 # --- call history -------------------------------------------------------------------
 hist=$(ucode -e "

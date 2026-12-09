@@ -367,6 +367,12 @@ export function semantic_checks(model, err, warn) {
 	check_inbound(model, err);
 	check_dests(model, err);
 
+	let recorders = filter(model.phone, (p) => p.record != null && p.record != '0');
+	if (length(recorders) && !model.modules?.recording)
+		warn(recorders[0]['.name'], 'record', 'the yunapbx-recording package is not installed; calls are not recorded');
+	else if (length(recorders) && model.settings.storage == null)
+		warn('settings', 'storage', 'call recording needs storage; calls are not recorded');
+
 	if (!length(model.trunk) && length(model.route))
 		warn('route', null, 'routes have no trunk to use');
 	if (model.settings.storage == null && length(filter(model.phone, (p) => p.voicemail)))

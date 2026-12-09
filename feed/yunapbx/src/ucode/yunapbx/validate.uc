@@ -47,12 +47,15 @@ function is_empty(v) {
 // { section, option, message } objects. 'model' is only meaningful when there
 // are no errors. In the model, singleton types are objects and collection
 // types are arrays (in config order) of objects that carry '.name'.
-export function validate(raw) {
+//
+// env.modules: the optional packages installed, e.g. { recording: true }
+// (apply.uc detects them); kept in the model as model.modules.
+export function validate(raw, env) {
 	let errors = [], warnings = [];
 	let err  = (section, option, message) => push(errors,   { section: section, option: option, message: message });
 	let warn = (section, option, message) => push(warnings, { section: section, option: option, message: message });
 
-	let model = {};
+	let model = { modules: { ...(env?.modules ?? {}) } };
 	for (let stype, schema in SCHEMA)
 		model[stype] = schema.singleton ? default_section(schema) : [];
 

@@ -1,0 +1,15 @@
+#!/bin/sh
+# yunapbx-recording: delete old recordings daily, then regenerate the
+# Asterisk configuration with recording enabled.
+
+CRON=/etc/crontabs/root
+LINE='23 3 * * * /usr/sbin/yunapbx-gen cleanup >/dev/null 2>&1'
+mkdir -p /etc/crontabs
+if ! grep -q 'yunapbx-gen cleanup' "$CRON" 2>/dev/null; then
+	echo "$LINE" >> "$CRON"
+	/etc/init.d/cron enable 2>/dev/null
+	/etc/init.d/cron restart 2>/dev/null
+fi
+
+/usr/sbin/yunapbx-gen apply >/dev/null 2>&1
+exit 0

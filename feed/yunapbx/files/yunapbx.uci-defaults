@@ -35,6 +35,11 @@ if ! uci -q get yunapbx.parking >/dev/null; then
 	uci -q set yunapbx.parking.enabled=0
 	uci -q commit yunapbx
 fi
+if ! uci -q get yunapbx.recording >/dev/null; then
+	uci -q set yunapbx.recording=recording
+	uci -q set yunapbx.recording.keep_days=90
+	uci -q commit yunapbx
+fi
 
 # 4. Generate now, so the files exist before Asterisk starts.
 /etc/init.d/yunapbx enable

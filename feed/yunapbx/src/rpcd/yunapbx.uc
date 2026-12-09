@@ -61,6 +61,8 @@ const methods = {
 		call: function() {
 			return {
 				asterisk: asterisk.status(gen.DEFAULTS.asterisk),
+				// Optional packages installed: { recording: true, ... }
+				modules: gen.modules(gen.DEFAULTS),
 				storage: storage_status(),
 				// Detected from Network -> Interfaces / Firewall.
 				network: gather_netinfo(),
@@ -121,7 +123,12 @@ const methods = {
 		args: { limit: 100, offset: 0, search: 'search', direction: 'direction' },
 		call: function(req) {
 			let a = req.args ?? {};
-			return history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
+			let h = history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
+			// Mark rows whose recording file still exists.
+			let have = media.existing_recordings(null, filter(map(h.rows, (r) => r.yuna_rec), (x) => x));
+			for (let r in h.rows)
+				r.recording = !!have[r.yuna_rec];
+			return h;
 		}
 	},
 
@@ -151,6 +158,15 @@ const methods = {
 		args: { name: 'name' },
 		call: function(req) {
 			return media.sound_delete(null, req.args?.name);
+		}
+	},
+
+	// Copy a sound, music on hold file or recording to where LuCI may
+	// download it (media.fetch explains why).
+	media_fetch: {
+		args: { kind: 'kind', name: 'name' },
+		call: function(req) {
+			return media.fetch(null, req.args?.kind, req.args?.name);
 		}
 	},
 

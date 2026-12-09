@@ -45,6 +45,15 @@ export const SCHEMA = {
 		},
 	},
 
+	// Call recording (yunapbx-recording, spec 2): files are kept in
+	// <storage>/recordings/YYYY/MM/DD and deleted after keep_days (0 = never).
+	recording: {
+		singleton: true,
+		options: {
+			keep_days: { check: uint(0, 3650), type: 'int', default: '90' },
+		},
+	},
+
 	smtp: {
 		singleton: true,
 		options: {
@@ -104,6 +113,9 @@ export const SCHEMA = {
 			allow_dnd:     { check: C.bool, type: 'bool', default: '1' },
 			// May record sounds with *55<n>.
 			allow_record:  { check: C.bool, type: 'bool', default: '0' },
+			// Call recording (yunapbx-recording): calls to the phone (in),
+			// from it (out) or both; '0' or empty = off.
+			record:        { check: oneof('0', 'in', 'out', 'both') },
 		},
 	},
 

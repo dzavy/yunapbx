@@ -18,7 +18,8 @@ return view.extend({
 		return Promise.all([
 			common.callLastApply(),
 			common.callLiveStatus().catch(function() { return null; }),
-			uci.load('yunapbx')
+			uci.load('yunapbx'),
+			common.callStatus().catch(function() { return {}; })
 		]);
 	},
 
@@ -74,6 +75,7 @@ return view.extend({
 	render: function(data) {
 		var report = data[0], view = this;
 		this.live = data[1];
+		var modules = (data[3] && data[3].modules) || {};
 
 		var m, s, o;
 		m = new form.Map('yunapbx', _('Phones'),
@@ -245,6 +247,17 @@ return view.extend({
 		o = s.taboption('features', form.Flag, 'allow_record', _('May record sounds'),
 			_('Dial <code>*55</code> and a number to record a sound for IVR menus, e.g. <code>*551</code>.'));
 		o.modalonly = true;
+
+		if (modules.recording) {
+			o = s.taboption('features', form.ListValue, 'record', _('Record calls'),
+				_('Recordings are kept on the storage device; play them from the call history. Recording calls may require telling the other party.'));
+			o.value('0', _('no'));
+			o.value('in', _('calls to this phone'));
+			o.value('out', _('calls from this phone'));
+			o.value('both', _('all calls'));
+			o.default = '0';
+			o.modalonly = true;
+		}
 
 		return m.render().then(L.bind(function(node) {
 			poll.add(L.bind(this.refresh, this), 10);

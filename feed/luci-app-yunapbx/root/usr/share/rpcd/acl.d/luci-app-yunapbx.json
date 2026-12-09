@@ -40,7 +40,12 @@
 			},
 			"uci": [
 				"yunapbx"
-			]
+			],
+			"file": {
+				"/tmp/yunapbx-download/*": [
+					"read"
+				]
+			}
 		},
 		"write": {
 			"ubus": {
@@ -54,7 +59,8 @@
 					"moh_delete",
 					"test_call",
 					"sip_debug",
-					"test_email"
+					"test_email",
+					"media_fetch"
 				]
 			},
 			"uci": [

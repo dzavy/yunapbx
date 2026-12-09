@@ -80,7 +80,8 @@ fi
 for case in "$ROOT"/tests/golden/*/; do
 	name=$(basename "$case")
 	out="$TMP/golden-$name"
-	if ! gen render "$out" --config-dir "$case/config" --ifdump "$case/ifdump.json" > "$TMP/render.out" 2>&1; then
+	mods=$(cat "$case/modules" 2>/dev/null)
+	if ! gen render "$out" --config-dir "$case/config" --ifdump "$case/ifdump.json" --modules "$mods" > "$TMP/render.out" 2>&1; then
 		fail "golden/$name (render failed)"
 		sed 's/^/    /' "$TMP/render.out"
 		continue

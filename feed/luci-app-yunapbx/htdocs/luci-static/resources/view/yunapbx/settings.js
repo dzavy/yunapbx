@@ -156,6 +156,17 @@ return view.extend({
 		o.rows = 5;
 		o.validate = common.validators.re(/^([^$;[\]|]|\$\{VM_[A-Z]+\})*$/, _('Only ${VM_...} placeholders; no ; [ ] |'));
 
+		// --- Call recording (yunapbx-recording) ------------------------
+		if (status && status.modules && status.modules.recording) {
+			s = m.section(form.NamedSection, 'recording', 'recording', _('Call recording'),
+				_('Which calls are recorded is set per phone. Recordings are kept on the storage device and can be played from the call history.'));
+			s.addremove = false;
+
+			o = s.option(form.Value, 'keep_days', _('Keep recordings for'), _('Days; 0 keeps them for ever. Older recordings are deleted every night.'));
+			o.datatype = 'range(0,3650)';
+			o.placeholder = '90';
+		}
+
 		return m.render().then(function(node) {
 			return E('div', {}, [ common.renderApplyBanner(report), node ]);
 		});

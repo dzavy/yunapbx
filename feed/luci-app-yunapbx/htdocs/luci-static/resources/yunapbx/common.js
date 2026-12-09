@@ -4,6 +4,8 @@
 'require rpc';
 'require uci';
 'require form';
+'require fs';
+'require ui';
 
 var callLastApply = rpc.declare({
 	object: 'yunapbx',
@@ -38,6 +40,37 @@ var callCallHistory = rpc.declare({
 	method: 'call_history',
 	params: [ 'limit', 'offset', 'search', 'direction' ]
 });
+
+var callMediaFetch = rpc.declare({
+	object: 'yunapbx',
+	method: 'media_fetch',
+	params: [ 'kind', 'name' ]
+});
+
+// Play a sound, music on hold file ("<class>/<file>") or call recording
+// ("YYYY/MM/DD/<file>.wav") in a dialog, with a download link.
+function playMedia(kind, name, title) {
+	return callMediaFetch(kind, name).then(function(res) {
+		if (res.error)
+			throw new Error(res.error);
+		return fs.read_direct(res.path, 'blob');
+	}).then(function(blob) {
+		var url = URL.createObjectURL(new Blob([ blob ], { type: 'audio/wav' }));
+		var file = name.replace(/^.*\//, '');
+		ui.showModal(title || file, [
+			E('audio', { 'controls': '', 'autoplay': '', 'src': url, 'style': 'width:100%' }),
+			E('div', { 'class': 'right' }, [
+				E('a', { 'class': 'btn', 'href': url, 'download': /\.wav$/.test(file) ? file : file + '.wav' }, _('Download')), ' ',
+				E('button', { 'class': 'btn', 'click': function() {
+					ui.hideModal();
+					URL.revokeObjectURL(url);
+				} }, _('Close'))
+			])
+		]);
+	}).catch(function(err) {
+		ui.addNotification(null, E('p', {}, err.message), 'error');
+	});
+}
 
 var callSounds = rpc.declare({
 	object: 'yunapbx',
@@ -178,6 +211,7 @@ return baseclass.extend({
 	callSounds: callSounds,
 	callSystemSounds: callSystemSounds,
 	soundOption: soundOption,
+	playMedia: playMedia,
 	validators: validators,
 	destOption: destOption,
 	showLabels: showLabels,

@@ -13,7 +13,7 @@ import { validate } from 'yunapbx.validate';
 import { render, file_meta } from 'yunapbx.render';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as asterisk from 'yunapbx.asterisk';
-import { sound_dir, moh_dir, moh_classes } from 'yunapbx.model';
+import { sound_dir, moh_dir, moh_classes, recording } from 'yunapbx.model';
 import { read_file, write_file, chown_names, is_dir, mkdir_p, rm_rf, list_files, run, shell_quote } from 'yunapbx.util';
 
 export const DEFAULTS = {
@@ -27,7 +27,12 @@ export const DEFAULTS = {
 	reload:   true,
 	ifdump:   null,   // file with "ubus call network.interface dump" output (tests)
 	root:     '',     // prefix for runtime paths (tests)
+	modules:  null,   // optional packages: "recording,dongle"; null = detect
 };
+
+// Optional packages (yunapbx-recording, yunapbx-dongle) install a marker
+// file named after the module here.
+const MODULES_DIR = '/usr/share/yunapbx/modules';
 
 // Runtime directories kept on persistent storage (spec 3.3, settings.storage).
 // [ runtime path, name in storage, kind ]. OpenWrt's asterisk.conf sets
@@ -104,6 +109,8 @@ function ensure_media_dirs(o, model) {
 	let dirs = [ sound_dir(model) ];
 	for (let c in moh_classes(model))
 		push(dirs, moh_dir(model, c['.name']));
+	if (recording(model))
+		push(dirs, recording(model).dir);
 	for (let d in dirs) {
 		if (is_dir(o.root + d))
 			continue;
@@ -195,23 +202,38 @@ function setup_storage(o, model, warnings) {
 	return changed;
 }
 
+export function modules(o) {
+	let out = {};
+	let names = (o.modules != null)
+		? split(o.modules, ',')
+		: list_files(o.root + MODULES_DIR);
+	for (let n in names)
+		if (match(n, /^[a-z]+$/))
+			out[n] = true;
+	return out;
+};
+
+function validated(o) {
+	return validate(load(o), { modules: modules(o) });
+}
+
 // The validated model of the committed configuration (null if invalid).
 export function model(opts) {
-	let v = validate(load(opts_with_defaults(opts)));
+	let v = validated(opts_with_defaults(opts));
 	return length(v.errors) ? null : v.model;
 };
 
 // Validate only. Returns { errors, warnings }.
 export function check(opts) {
 	let o = opts_with_defaults(opts);
-	let v = validate(load(o));
+	let v = validated(o);
 	return { errors: v.errors, warnings: v.warnings };
 };
 
 // Render into an arbitrary directory without swapping or reloading (tests).
 export function render_to(opts, dir) {
 	let o = opts_with_defaults(opts);
-	let v = validate(load(o));
+	let v = validated(o);
 	if (length(v.errors))
 		return { errors: v.errors, warnings: v.warnings };
 	mkdir_p(dir);
@@ -287,7 +309,7 @@ export function apply(opts) {
 
 	let v;
 	try {
-		v = validate(load(o));
+		v = validated(o);
 	}
 	catch (e) {
 		report.status = 'error';

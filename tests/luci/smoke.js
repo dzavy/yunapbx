@@ -71,7 +71,30 @@ const MODALS = [
 			await page.screenshot({ path: `${outDir}/${name}.png` });
 	}
 
+	// Play a sound: rpcd copies it, LuCI downloads it into an audio player.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/sounds`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		const play = await page.$('xpath=//tr[.//strong[text()="welcome"]]//button[text()="Play"]');
+		let ok = false, detail = 'no Play button for "welcome"';
+		if (play) {
+			await play.click();
+			const audio = await page.waitForSelector('.modal audio', { timeout: 5000 }).catch(() => null);
+			const src = audio ? await audio.getAttribute('src') : null;
+			const size = src ? await page.evaluate((u) => fetch(u).then((r) => r.blob()).then((b) => b.size), src) : 0;
+			ok = size > 1000;
+			detail = `audio ${src ? 'loaded' : 'missing'}, ${size} bytes`;
+		}
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/sound-playback (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	await browser.close();
-	console.log(`\n${PAGES.length + MODALS.length - failed} passed, ${failed} failed`);
+	console.log(`\n${PAGES.length + MODALS.length + 1 - failed} passed, ${failed} failed`);
 	process.exit(failed ? 1 : 0);
 })();

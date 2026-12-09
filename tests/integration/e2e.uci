@@ -1,6 +1,7 @@
 # PBX configuration for the end-to-end call tests (tests/integration/e2e.sh).
 config settings 'settings'
 	option country_code '420'
+	option storage '/mnt/pbx'
 	option ext_min_len '3'
 	option ext_max_len '4'
 
@@ -18,6 +19,7 @@ config phone 'alice'
 	option ring_timeout '5'
 	option codec 'alaw'
 	option allow_record '1'
+	option record 'out'
 	list route 'national'
 
 config phone 'bob'
@@ -27,6 +29,7 @@ config phone 'bob'
 	option voicemail '0'
 	option ring_timeout '5'
 	option codec 'alaw'
+	option record 'in'
 	list route 'national'
 
 config trunk 'prov'

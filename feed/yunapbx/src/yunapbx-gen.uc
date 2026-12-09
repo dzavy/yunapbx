@@ -13,6 +13,7 @@
 //   apply            validate, render, activate, reload Asterisk
 //   revert           swap the previous generated configuration back in
 //   report           print the last apply report
+//   cleanup          delete call recordings older than recording.keep_days
 //
 // Options:
 //   --config-dir DIR   UCI config directory      (default /etc/config)
@@ -22,14 +23,17 @@
 //   --no-reload        never reload Asterisk
 //   --ifdump FILE      use FILE instead of "ubus call network.interface dump"
 //   --root DIR         prefix for runtime paths such as /var/spool (tests)
+//   --modules LIST     optional packages to assume, e.g. "recording,dongle"
+//                      (default: the installed ones)
 //
 // Exit status: 0 on success (incl. "unchanged"), 1 on errors, 2 on bad usage.
 'use strict';
 
 import * as gen from 'yunapbx.apply';
+import { cleanup } from 'yunapbx.media';
 
 function usage() {
-	warn('Usage: yunapbx-gen check|render DIR|apply|revert|report [--config-dir DIR] [--live DIR] [--state-dir DIR] [--asterisk BIN] [--no-reload] [--ifdump FILE] [--root DIR]\n');
+	warn('Usage: yunapbx-gen check|render DIR|apply|revert|report|cleanup [--config-dir DIR] [--live DIR] [--state-dir DIR] [--asterisk BIN] [--no-reload] [--ifdump FILE] [--root DIR] [--modules LIST]\n');
 	exit(2);
 }
 
@@ -47,6 +51,7 @@ for (let i = 0; i < length(argv); i++) {
 	case '--no-reload':  opts.reload   = false;     break;
 	case '--ifdump':     opts.ifdump   = argv[++i]; break;
 	case '--root':       opts.root     = argv[++i]; break;
+	case '--modules':    opts.modules  = argv[++i]; break;
 	case '-h':
 	case '--help':       usage();
 	default:
@@ -73,6 +78,11 @@ case 'render':
 	result = gen.render_to(opts, args[1]);
 	out(result);
 	exit(length(result.errors) ? 1 : 0);
+
+case 'cleanup':
+	result = cleanup({ confdir: opts.confdir, root: opts.root });
+	out(result);
+	exit(result.error ? 1 : 0);
 
 case 'apply':
 	result = gen.apply(opts);

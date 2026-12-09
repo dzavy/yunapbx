@@ -50,7 +50,7 @@ function render_cdr(m) {
 export const CDR_COLUMNS = [
 	'start', 'answer', 'end', 'clid', 'src', 'dst', 'dcontext',
 	'channel', 'dstchannel', 'disposition', 'duration', 'billsec',
-	'uniqueid', 'yuna_dir', 'yuna_trunk', 'yuna_did',
+	'uniqueid', 'yuna_dir', 'yuna_trunk', 'yuna_did', 'yuna_rec',
 ];
 
 function render_cdr_custom(m) {

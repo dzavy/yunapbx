@@ -108,5 +108,47 @@ is(media.system_sounds(o), { language: 'en', sounds: [ 'beep', 'digits/1', 'lett
 config("config settings 'settings'\n\toption sound_language 'de'\n");
 is(media.system_sounds(o).sounds, [ 'beep', 'hallo', 'letters/a' ], 'prompts of the configured language');
 
+// --- playback copies -------------------------------------------------------------------
+config("config settings 'settings'\n\toption storage '/mnt/usb'\n\nconfig moh 'jazz'\n");
+let rec = `${root}/mnt/usb/recordings/2026/12/09`;
+system(`mkdir -p '${rec}' '${root}/mnt/usb/sounds' '${root}/mnt/usb/moh/jazz'`);
+fs.writefile(`${rec}/101500-201-202-1765.1.wav`, 'RIFF recording');
+fs.writefile(`${root}/mnt/usb/sounds/hello.wav`, 'RIFF hello');
+fs.writefile(`${root}/mnt/usb/moh/jazz/song.wav`, 'RIFF song');
+fs.writefile(`${tmp}/secret`, 'root:secret');
+fs.symlink(`${tmp}/secret`, `${rec}/101600-201-202-1766.1.wav`);
+fs.symlink(`${tmp}/secret`, `${root}/mnt/usb/sounds/evil.wav`);
+
+let dl = `${root}${media.DOWNLOAD_DIR}`;
+is(media.fetch(o, 'recording', '2026/12/09/101500-201-202-1765.1.wav'), { path: `${media.DOWNLOAD_DIR}/recording.wav`, size: 14 }, 'recording copied for playback');
+is(fs.readfile(`${dl}/recording.wav`), 'RIFF recording', 'copy has the content');
+is(media.fetch(o, 'sound', 'hello').path, `${media.DOWNLOAD_DIR}/sound.wav`, 'sound copied');
+is(fs.lsdir(dl), [ 'sound.wav' ], 'one file at a time');
+is(media.fetch(o, 'moh', 'jazz/song.wav').path, `${media.DOWNLOAD_DIR}/moh.wav`, 'music on hold file copied');
+is(media.fetch(o, 'recording', '2026/12/09/101600-201-202-1766.1.wav'), { error: 'No such file' }, 'symbolic link out of the folder refused');
+is(media.fetch(o, 'sound', 'evil'), { error: 'No such file' }, 'symbolic link in sounds refused');
+ok(media.fetch(o, 'recording', '2026/12/09/../../../../../secret.wav').error, 'path traversal refused');
+ok(media.fetch(o, 'recording', '/etc/shadow').error, 'absolute path refused');
+ok(media.fetch(o, 'moh', 'rock/song.wav').error, 'unknown class refused');
+ok(media.fetch(o, 'moh', 'jazz/../../sounds/hello.wav').error, 'path in moh name refused');
+ok(media.fetch(o, 'voicemail', 'x').error, 'unknown kind refused');
+is(media.existing_recordings(o, [ '2026/12/09/101500-201-202-1765.1.wav', '2026/12/09/nope.wav', '../x' ]),
+	{ '2026/12/09/101500-201-202-1765.1.wav': true }, 'existing recordings');
+
+// --- recording cleanup -------------------------------------------------------------------
+let now = time();
+system(`mkdir -p '${root}/mnt/usb/recordings/2025/01/02'`);
+fs.writefile(`${root}/mnt/usb/recordings/2025/01/02/old.wav`, 'x');
+system(`touch -d @${now - 100 * 86400} '${root}/mnt/usb/recordings/2025/01/02/old.wav'`);
+is(media.cleanup({ ...o, now: now }), { deleted: 1, keep_days: 90 }, 'old recording deleted (default 90 days)');
+ok(!fs.access(`${root}/mnt/usb/recordings/2025`), 'empty folders removed');
+ok(fs.access(`${rec}/101500-201-202-1765.1.wav`), 'recent recording kept');
+config("config settings 'settings'\n\toption storage '/mnt/usb'\n\nconfig recording 'recording'\n\toption keep_days '0'\n");
+is(media.cleanup({ ...o, now: now + 1000 * 86400 }), { deleted: 0 }, 'keep_days 0 keeps everything');
+config("config settings 'settings'\n\toption storage '/mnt/usb'\n\nconfig recording 'recording'\n\toption keep_days '1'\n");
+is(media.cleanup({ ...o, now: now + 2 * 86400 }).deleted, 2, 'keep_days honoured (links count as files)');
+config("config settings 'settings'\n");
+ok(media.cleanup(o).error, 'no storage: nothing to clean');
+
 system(`rm -rf '${tmp}'`);
 done();

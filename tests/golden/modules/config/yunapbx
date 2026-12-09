@@ -1,0 +1,62 @@
+# Optional packages installed (tests/golden/modules/modules): call recording.
+config settings 'settings'
+	option country_code '420'
+	option storage '/mnt/usb/pbx'
+
+config recording 'recording'
+	option keep_days '30'
+
+config phone 'alice'
+	option number '201'
+	option name 'Alice'
+	option secret 'Xk9pQ2mZ7vLwT4'
+	option vm_pin '4711'
+	option record 'both'
+	list route 'national'
+
+config phone 'bob'
+	option number '202'
+	option name 'Bob'
+	option secret 'Rt5yU8iO1pAsD3'
+	option voicemail '0'
+	option record 'in'
+	list route 'national'
+
+config phone 'carol'
+	option number '203'
+	option name 'Carol'
+	option secret 'Pq7wE2rT9yUiO4'
+	option voicemail '0'
+	option record 'out'
+	list route 'national'
+
+config phone 'dave'
+	option number '204'
+	option name 'Dave'
+	option secret 'Zx3cV6bN8mLkJ1'
+	option voicemail '0'
+	option record '0'
+
+config trunk 'prov'
+	option name 'Provider'
+	option host 'sip.example.com'
+	option username '420222333444'
+	option secret 'tRunk-Secret1'
+	option inbound_dest 'ringgroup:all'
+
+config emergency
+	option number '112'
+
+config route 'national'
+	option name 'National'
+	option prefix '0'
+	option min_len '9'
+	option max_len '9'
+	list trunk 'prov'
+
+config ringgroup 'all'
+	option number '600'
+	option name 'All'
+	list member 'alice'
+	list member 'bob'
+	list member 'dave'
