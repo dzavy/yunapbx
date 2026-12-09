@@ -443,7 +443,7 @@ Destinations refer to it as `timeswitch:daynight`. There is deliberately no inli
 
 - Custom sounds are files in `<storage>/sounds/<lang>/<name>.<fmt>`.
 - They are **not stored in UCI**. The list is read from disk by rpcd.
-- Uploads go through LuCI's `cgi-upload` into `/tmp`. An rpcd method then validates the file and converts it with `sox` to 8 kHz wav, plus `g722` when wideband is enabled. It generates a safe file name and moves the file into storage.
+- Uploads go through LuCI's `cgi-upload` into `/tmp`. An rpcd method then validates the file and converts it with `sox` (packaged as `sox_ng` on 25.12) to 8 kHz wav, plus a 16 kHz `wav16` for wideband phones. It generates a safe file name and moves the file into storage.
 - **Record by phone:** feature code `*55<name-number>` records a prompt into `custom/<n>`.
 - System prompts are those of the installed `asterisk-sounds-*` packages. The legacy sound-packs/folders model is dropped.
 
@@ -538,11 +538,11 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 | `runtime_state` / `clear_state {phone,key}` | forward/DND from AstDB |
 | `calls {from,to,phone,trunk,direction,limit,offset}` | call history query |
 | `voicemail_list {mailbox}` / `voicemail_delete {mailbox,id}` | voicemail management |
-| `sounds` / `sound_import {tmpfile,name,lang}` / `sound_delete` | sound management |
-| `moh_import {tmpfile,class}` / `moh_delete` | MOH management |
+| `sounds` / `system_sounds` / `sound_import {name,format}` / `sound_delete {name}` | sound management; imports read the LuCI upload at `/tmp/yunapbx-upload` |
+| `moh_list` / `moh_import {class,filename,format}` / `moh_delete {class,file}` | MOH management |
 | `gen_secret {kind}` | random SIP secret or numeric PIN |
-| `test_email` / `test_call {phone}` | diagnostics |
-| `log_tail {lines}` | Asterisk log |
+| `test_email {to}` / `test_call {number}` / `sip_debug {enabled}` | diagnostics; SIP logging switches itself off after 15 minutes |
+| `log_tail {log,lines}` | Asterisk log (`messages`) or SIP trace (`sip`) |
 
 **Implementation:**
 

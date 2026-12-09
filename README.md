@@ -2,11 +2,12 @@
 
 A small-office PBX for OpenWrt: configure Asterisk entirely from LuCI.
 
-> **Status: early development (Phase 1).** Phones, SIP trunks, outgoing
+> **Status: early development (Phase 2).** Phones, SIP trunks, outgoing
 > routes with failover, emergency numbers, DIDs, caller rules, timeframes,
-> voicemail with e-mail, call forwarding/DND feature codes, call history and
-> live status work. IVR, ring groups, conferences and sound uploads come in
-> Phase 2. See [the specification](docs/REWRITE_SPEC.md).
+> voicemail with e-mail, call forwarding/DND feature codes, call history,
+> live status, IVR menus, ring groups, conferences, call parking, sound and
+> music on hold uploads (or recording a sound by phone with `*55<n>`) and a
+> diagnostics page work. See [the specification](docs/REWRITE_SPEC.md).
 
 ## How it works
 
