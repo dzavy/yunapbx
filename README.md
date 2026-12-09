@@ -28,6 +28,7 @@ A small-office PBX for OpenWrt: configure Asterisk entirely from LuCI.
 |---|---|
 | `feed/yunapbx/` | backend package: UCI defaults, init script, ucode generator, rpcd plugin |
 | `feed/luci-app-yunapbx/` | LuCI web interface (Services → PBX) |
+| `tools/make-feed.sh` | builds the signed apk feed index from built packages |
 | `tests/` | host tests (unit, golden files, validation, apply/rollback), integration and end-to-end call tests with real Asterisk, LuCI smoke test |
 | `docs/REWRITE_SPEC.md` | specification |
 | `legacy/` | the original PHP application (Starfish PBX fork), kept as reference only |
@@ -44,6 +45,46 @@ make package/luci-app-yunapbx/compile
 ```
 
 CI builds both packages with the OpenWrt SDK on every push.
+
+## Installing from the package feed
+
+Both packages are architecture-independent, so one feed serves every router.
+CI publishes it to GitHub Pages from `master` once all tests pass. On an
+OpenWrt 25.12 router, as root:
+
+```sh
+wget -O /etc/apk/keys/yunapbx.pem https://dzavy.github.io/yunapbx/yunapbx.pem
+echo https://dzavy.github.io/yunapbx/25.12/packages.adb >> /etc/apk/repositories.d/customfeeds.list
+apk update
+apk add luci-app-yunapbx
+```
+
+Later releases arrive with `apk upgrade`. The feed page lists the exact
+commands and package versions.
+
+### Setting up the feed (maintainers, once)
+
+1. Generate the signing key. Keep the private key safe; whoever has it can
+   publish packages that routers trust.
+
+   ```sh
+   openssl ecparam -name prime256v1 -genkey -noout -out yunapbx-feed.key
+   ```
+
+2. Add the private key as the repository secret `APK_SIGNING_KEY`
+   (Settings → Secrets and variables → Actions), e.g.
+   `gh secret set APK_SIGNING_KEY < yunapbx-feed.key`.
+3. Enable GitHub Pages with "GitHub Actions" as the source
+   (Settings → Pages).
+
+The `feed` CI job refuses to publish without the key. Changing the key later
+means every router has to install the new public key.
+
+To build a feed locally from packages built in the SDK:
+
+```sh
+tools/make-feed.sh bin/packages/x86_64/yunapbx /tmp/feed yunapbx-feed.key
+```
 
 ## Testing
 

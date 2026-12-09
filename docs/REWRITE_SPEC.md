@@ -40,7 +40,7 @@ Source material: the legacy PHP codebase in this repository (fork of Starfish PB
 
 ## 2. Packaging and architecture
 
-The project ships as two OpenWrt packages, published as a custom feed (`src-git yunapbx https://…`) and later proposed upstream.
+The project ships as two architecture-independent OpenWrt packages. They are published as a signed apk feed on GitHub Pages (built by CI from `master`) that routers add to `/etc/apk/repositories.d/`, usable as a source feed (`src-git`) for buildroots, and later proposed upstream.
 
 | Package | Contents | Depends |
 |---|---|---|

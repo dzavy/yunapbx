@@ -20,7 +20,7 @@ jobs:
       - name: Shell syntax
         run: |
           for f in feed/yunapbx/files/yunapbx.init feed/yunapbx/files/yunapbx.uci-defaults \
-                   tests/*.sh tests/integration/*.sh; do
+                   tests/*.sh tests/integration/*.sh tools/*.sh; do
             sh -n "$f" && echo "ok $f"
           done
       - name: Init script formatting (OpenWrt style)
@@ -94,6 +94,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Every build gets a higher release number, so routers see updates
+      # (luci-app-yunapbx is versioned by date already).
+      - name: Number the build
+        run: sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${{ github.run_number }}/" feed/yunapbx/Makefile
       - name: Build packages with the OpenWrt SDK
         uses: openwrt/gh-action-sdk@main
         env:
@@ -110,3 +114,68 @@ jobs:
         with:
           name: packages
           path: bin/packages/*/yunapbx/
+
+  # apk feed on GitHub Pages, from master once everything passed. Both
+  # packages are architecture-independent, so one feed serves every target:
+  #   <pages>/yunapbx.pem              public key, goes to /etc/apk/keys/
+  #   <pages>/25.12/packages.adb       signed index
+  #   <pages>/25.12/*.apk
+  # Needs the repository secret APK_SIGNING_KEY (ECDSA P-256 private key,
+  # PEM) and Pages enabled with "GitHub Actions" as the source.
+  feed:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [host-tests, integration, luci-smoke, sdk-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: built
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Signing key
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: |
+          if [ -z "$APK_SIGNING_KEY" ]; then
+            echo "::error::Repository secret APK_SIGNING_KEY is not set; refusing to publish an unsigned feed."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$APK_SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+      - name: Build the signed index
+        run: |
+          mkdir -p apks
+          find built -name '*.apk' -exec cp {} apks/ \;
+          tools/make-feed.sh apks site/25.12 "$RUNNER_TEMP/key.pem"
+          mv site/25.12/yunapbx.pem site/
+          rm -f "$RUNNER_TEMP/key.pem"
+      - name: Index page
+        env:
+          BASE: ${{ steps.pages.outputs.base_url }}
+        run: |
+          {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>YunaPBX package feed</title>'
+            echo '<h1>YunaPBX package feed for OpenWrt 25.12</h1>'
+            echo '<p>Add it on the router (as root):</p><pre>'
+            echo "wget -O /etc/apk/keys/yunapbx.pem $BASE/yunapbx.pem"
+            echo "echo $BASE/25.12/packages.adb &gt;&gt; /etc/apk/repositories.d/customfeeds.list"
+            echo 'apk update'
+            echo 'apk add luci-app-yunapbx</pre>'
+            echo '<p>Packages:</p><ul>'
+            for f in site/25.12/*.apk; do n=${f##*/}; echo "<li><a href=\"25.12/$n\">$n</a></li>"; done
+            echo "</ul><p>Built from $GITHUB_SHA.</p>"
+          } > site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
