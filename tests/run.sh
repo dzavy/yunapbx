@@ -81,7 +81,9 @@ for case in "$ROOT"/tests/golden/*/; do
 	name=$(basename "$case")
 	out="$TMP/golden-$name"
 	mods=$(cat "$case/modules" 2>/dev/null)
-	if ! gen render "$out" --config-dir "$case/config" --ifdump "$case/ifdump.json" --modules "$mods" > "$TMP/render.out" 2>&1; then
+	root=""
+	[ -d "$case/root" ] && root="$case/root"   # files the config refers to
+	if ! gen render "$out" --config-dir "$case/config" --ifdump "$case/ifdump.json" --modules "$mods" --root "$root" > "$TMP/render.out" 2>&1; then
 		fail "golden/$name (render failed)"
 		sed 's/^/    /' "$TMP/render.out"
 		continue

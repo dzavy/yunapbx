@@ -12,6 +12,7 @@ import { cursor } from 'uci';
 import { validate } from 'yunapbx.validate';
 import { render, file_meta } from 'yunapbx.render';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
+import * as tls from 'yunapbx.tls';
 import * as asterisk from 'yunapbx.asterisk';
 import { sound_dir, moh_dir, moh_classes, recording } from 'yunapbx.model';
 import { dongles, sms_dir } from 'yunapbx.dongle';
@@ -77,6 +78,12 @@ function netinfo(o, model, warnings) {
 	if (net.wan_private && !model.sip.external_address)
 		push(warnings, { section: 'sip', option: 'external_address',
 			message: 'The WAN address of this router is private, so it is behind another NAT device. Set the public address if phones or SIP providers outside your network must reach the PBX.' });
+	let t = tls.read_files(model, o.root);
+	if (t?.error)
+		push(warnings, { section: 'sip', option: 'tls_cert',
+			message: `${t.error}; SIP over TLS is disabled` });
+	else
+		net.tls = t;
 	return net;
 }
 
@@ -431,6 +438,8 @@ function redact(name, content) {
 	content = replace(content, /(^|\n)(password *= *)[^\n]*/g, '$1$2********');
 	if (name == 'msmtprc')
 		content = replace(content, /(^|\n)password [^\n]*/g, '$1password ********');
+	if (match(name, /\.key$/))
+		return '(private key not shown)\n';
 	if (name == 'voicemail.conf')
 		content = replace(content, /(^|\n)([0-9]+ => )[0-9]+,/g, '$1$2****,');
 	return content;

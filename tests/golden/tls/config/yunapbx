@@ -1,0 +1,40 @@
+# SIP over TLS with a certificate already on the router: one TLS phone with
+# SRTP, one UDP phone, a TLS trunk through an outbound proxy.
+
+config settings 'settings'
+	option country_code '420'
+	option intl_prefix '00'
+	option natl_prefix '0'
+
+config sip 'sip'
+	option sip_port '5060'
+	option sip_tls_port '5061'
+	option tls_cert '/etc/ssl/pbx.crt'
+	option tls_key '/etc/ssl/pbx.key'
+	option rtp_start '10000'
+	option rtp_end '10200'
+
+config phone 'alice'
+	option number '201'
+	option name 'Alice Smith'
+	option secret 'Xk9pQ2mZ7vLwT4'
+	option voicemail '0'
+	option transport 'tls'
+	option srtp '1'
+
+config phone 'bob'
+	option number '202'
+	option name 'Bob Jones'
+	option secret 'Bq7nW3eR5tYu8i'
+	option voicemail '0'
+
+config trunk 'prov'
+	option name 'Provider'
+	option host 'sip.example.com'
+	option port '5061'
+	option username '420222333444'
+	option secret 'tRunk-Secret1'
+	option transport 'tls'
+	option srtp '1'
+	option outbound_proxy 'proxy.example.com'
+	option inbound_dest 'phone:alice'

@@ -1,39 +1,60 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// pjsip.conf: transport, phones (endpoint/auth/aor named after the
-// extension number) and trunks (trunk-<name>).
+// pjsip.conf: transports (UDP; TLS when enabled, tls.uc), phones
+// (endpoint/auth/aor named after the extension number) and trunks
+// (trunk-<name>).
 'use strict';
 
 import { section, file, yesno } from 'yunapbx.conf';
 import { outbound_cid, recording } from 'yunapbx.model';
+import { LIVE_DIR } from 'yunapbx.tls';
 
-function transport(m, net) {
+// net.tls: the certificate files apply found (tls.read_files), or null.
+function tls_on(net) {
+	return net.tls?.hash != null;
+}
+
+// Transport for a phone or trunk; a TLS one without usable certificate
+// files gets no transport line (apply warns).
+function transport_of(s, net) {
+	if (s.transport == 'tls')
+		return tls_on(net) ? 'transport-tls' : null;
+	return 'transport-udp';
+}
+
+function transport(m, net, tls) {
 	let sip = m.sip;
 	let lines = [
 		[ 'type', 'transport' ],
-		[ 'protocol', 'udp' ],
+		[ 'protocol', tls ? 'tls' : 'udp' ],
 		// Bound to all addresses; exposure is controlled by the OpenWrt
 		// firewall (input from wan is rejected by default).
-		[ 'bind', `0.0.0.0:${sip.sip_port}` ],
+		[ 'bind', `0.0.0.0:${tls ? sip.sip_tls_port : sip.sip_port}` ],
 		[ 'allow_reload', 'yes' ],
 	];
+	if (tls) {
+		push(lines, [ 'cert_file', `${LIVE_DIR}/${net.tls.cert_name}` ]);
+		push(lines, [ 'priv_key_file', `${LIVE_DIR}/${net.tls.key_name}` ]);
+		// TLS 1.2, which every current phone and provider speaks.
+		push(lines, [ 'method', 'tlsv1_2' ]);
+	}
 	for (let n in net.local_nets)
 		push(lines, [ 'local_net', n ]);
 	if (sip.external_address) {
 		push(lines, [ 'external_media_address', sip.external_address ]);
 		push(lines, [ 'external_signaling_address', sip.external_address ]);
 	}
-	return section('transport-udp', lines);
+	return section(tls ? 'transport-tls' : 'transport-udp', lines);
 }
 
-function phone_blocks(m, ph) {
+function phone_blocks(m, ph, net) {
 	let id = ph.number;
 	let cid_name = ph.cid_name ?? ph.name;
 	let groups = length(ph.pickup_group) ? join(',', ph.pickup_group) : null;
 
 	let ep = [
 		[ 'type', 'endpoint' ],
-		[ 'transport', 'transport-udp' ],
+		[ 'transport', transport_of(ph, net) ],
 		[ 'context', `ph-${ph['.name']}` ],
 		[ 'disallow', 'all' ],
 		[ 'allow', join(',', ph.codec) ],
@@ -49,6 +70,7 @@ function phone_blocks(m, ph) {
 		[ 'force_rport', yesno(ph.nat) ],
 		[ 'named_call_group', groups ],
 		[ 'named_pickup_group', groups ],
+		ph.srtp ? [ 'media_encryption', 'sdes' ] : null,
 		// Channel variables for the dialplan; phones cannot change them.
 		[ 'set_var', `YUNA_PHONE=${ph['.name']}` ],
 		[ 'set_var', `YUNA_EXT=${id}` ],
@@ -77,25 +99,28 @@ function phone_blocks(m, ph) {
 	];
 }
 
-function sip_uri(user, host, port) {
+// ";" starts a comment in Asterisk's config files: URI parameters are
+// written as "\;".
+function sip_uri(user, host, port, tls) {
 	let h = (index(host, ':') >= 0) ? `[${host}]` : host;
-	return `sip:${user ? user + '@' : ''}${h}${port != 5060 ? ':' + port : ''}`;
+	return `sip:${user ? user + '@' : ''}${h}${port != 5060 ? ':' + port : ''}${tls ? '\\;transport=tls' : ''}`;
 }
 
-function trunk_blocks(m, t) {
+function trunk_blocks(m, t, net) {
 	let id = `trunk-${t['.name']}`;
+	let tls = (t.transport == 'tls');
 	let reg = (t.mode == 'register');
-	let proxy = t.outbound_proxy ? `sip:${t.outbound_proxy}\;lr` : null;
+	let proxy = t.outbound_proxy ? `sip:${t.outbound_proxy}\\;lr` : null;
 	let from_user = t.from_user ?? ((t.cid_method != 'from' && reg) ? t.username : null);
 	let out = [];
 
 	if (reg) {
 		push(out, section(id, [
 			[ 'type', 'registration' ],
-			[ 'transport', 'transport-udp' ],
+			[ 'transport', transport_of(t, net) ],
 			[ 'outbound_auth', id ],
-			[ 'server_uri', sip_uri(null, t.host, t.port) ],
-			[ 'client_uri', sip_uri(t.username, t.host, t.port) ],
+			[ 'server_uri', sip_uri(null, t.host, t.port, tls) ],
+			[ 'client_uri', sip_uri(t.username, t.host, t.port, tls) ],
 			[ 'expiration', t.expiry ],
 			[ 'retry_interval', 60 ],
 			[ 'forbidden_retry_interval', 600 ],
@@ -114,13 +139,13 @@ function trunk_blocks(m, t) {
 
 	push(out, section(id, [
 		[ 'type', 'aor' ],
-		[ 'contact', sip_uri(null, t.host, t.port) ],
+		[ 'contact', sip_uri(null, t.host, t.port, tls) ],
 		[ 'qualify_frequency', t.qualify ],
 	]));
 
 	push(out, section(id, [
 		[ 'type', 'endpoint' ],
-		[ 'transport', 'transport-udp' ],
+		[ 'transport', transport_of(t, net) ],
 		[ 'context', `tr-${t['.name']}-in` ],
 		[ 'disallow', 'all' ],
 		[ 'allow', join(',', t.codec) ],
@@ -137,6 +162,7 @@ function trunk_blocks(m, t) {
 		[ 'send_rpid', yesno(t.cid_method == 'rpid') ],
 		[ 'trust_id_inbound', yesno(t.trust_rpid) ],
 		[ 'user_eq_phone', yesno(t.user_eq_phone) ],
+		t.srtp ? [ 'media_encryption', 'sdes' ] : null,
 		[ 'language', m.settings.sound_language ],
 	]));
 
@@ -159,13 +185,14 @@ export function render_pjsip(m, net) {
 			[ 'type', 'global' ],
 			[ 'user_agent', 'YunaPBX' ],
 		]),
-		transport(m, net),
+		transport(m, net, false),
+		tls_on(net) ? transport(m, net, true) : null,
 	];
 	for (let ph in m.phone)
 		if (ph.enabled)
-			push(blocks, ...phone_blocks(m, ph));
+			push(blocks, ...phone_blocks(m, ph, net));
 	for (let t in m.trunk)
 		if (t.enabled && t.mode != 'dongle')
-			push(blocks, ...trunk_blocks(m, t));
+			push(blocks, ...trunk_blocks(m, t, net));
 	return file(blocks);
 };

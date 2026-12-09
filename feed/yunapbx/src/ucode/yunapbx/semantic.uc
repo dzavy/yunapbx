@@ -31,6 +31,20 @@ function check_sip(model, err) {
 		err('sip', 'sip_port', 'must not be inside the RTP port range');
 	if (n.sip_tls_port != null && n.sip_tls_port == n.sip_port)
 		err('sip', 'sip_tls_port', 'must differ from sip_port');
+	if (n.sip_tls_port != null && n.sip_tls_port >= n.rtp_start && n.sip_tls_port <= n.rtp_end)
+		err('sip', 'sip_tls_port', 'must not be inside the RTP port range');
+	if (n.sip_tls_port != null && n.tls_cert == null)
+		err('sip', 'tls_cert', 'is required for SIP over TLS');
+	if (n.sip_tls_port != null && n.tls_key == null)
+		err('sip', 'tls_key', 'is required for SIP over TLS');
+
+	// Phones and trunks using TLS, encrypted audio only over TLS.
+	for (let s in [ ...model.phone, ...filter(model.trunk, (t) => t.mode != 'dongle') ]) {
+		if (s.transport == 'tls' && n.sip_tls_port == null)
+			err(s['.name'], 'transport', 'TLS is not enabled in the SIP settings');
+		if (s.srtp && s.transport != 'tls')
+			err(s['.name'], 'srtp', 'encrypted audio needs the TLS transport');
+	}
 
 	let s = model.settings;
 	if (s.ext_min_len > s.ext_max_len)

@@ -114,6 +114,12 @@ export function render(model, net) {
 		if (content != null)
 			out[f[0]] = content;
 	}
+	// TLS certificate and key copied from where the configuration points
+	// (tls.uc); pjsip.conf refers to them by these names.
+	if (net?.tls?.hash != null) {
+		out[net.tls.cert_name] = net.tls.cert;
+		out[net.tls.key_name] = net.tls.key;
+	}
 	return out;
 };
 
@@ -121,5 +127,7 @@ export function file_meta(name) {
 	for (let f in FILES)
 		if (f[0] == name)
 			return { mode: f[2], owner: f[3] };
+	if (match(name, /^tls-[0-9a-f]+\.(crt|key)$/))
+		return { mode: 416, owner: 'root:asterisk' };
 	return { mode: 420 };
 };
