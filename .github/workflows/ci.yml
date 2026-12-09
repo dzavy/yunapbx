@@ -19,7 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Shell syntax
         run: |
-          for f in feed/yunapbx/files/yunapbx.init feed/yunapbx/files/yunapbx.uci-defaults \
+          for f in feed/yunapbx/files/yunapbx.init feed/yunapbx/files/*.uci-defaults \
+                   feed/yunapbx-statistics/files/*.uci-defaults \
                    tests/*.sh tests/integration/*.sh tools/*.sh; do
             sh -n "$f" && echo "ok $f"
           done
@@ -135,14 +136,14 @@ jobs:
       # Every build gets a higher release number, so routers see updates
       # (luci-app-yunapbx is versioned by date already).
       - name: Number the build
-        run: sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${{ github.run_number }}/" feed/yunapbx/Makefile
+        run: sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${{ github.run_number }}/" feed/yunapbx/Makefile feed/yunapbx-statistics/Makefile
       - name: Build packages with the OpenWrt SDK
         uses: openwrt/gh-action-sdk@main
         env:
           ARCH: x86_64-openwrt-25.12
           FEEDNAME: yunapbx
           FEED_DIR: ${{ github.workspace }}/feed
-          PACKAGES: yunapbx luci-app-yunapbx
+          PACKAGES: yunapbx yunapbx-statistics luci-app-yunapbx
           NO_REFRESH_CHECK: true
           # The action's shfmt check runs git inside the mounted feed, which
           # is not a git checkout here; the lint job checks formatting instead.

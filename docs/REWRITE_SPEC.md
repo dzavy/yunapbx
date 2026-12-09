@@ -623,6 +623,7 @@ Historical graphs reuse luci-app-statistics (collectd + RRD) instead of a second
   | `conferences` | participants | |
 
 - **Graphs:** Statistics → Graphs → Telephony. The definition is `statistics/rrdtool/definitions/yunapbx.js`.
+- **Packaging:** its own source package, `feed/yunapbx-statistics`. luci-app-statistics and the collectd modules are runtime-only dependencies (`EXTRA_DEPENDS`); as `DEPENDS`, the SDK would build collectd and every module's libraries from source.
 - **Why not res_statsd:** the agreed design was dialplan `StatsD()` → collectd statsd, which was rejected after checking OpenWrt 25.12:
   - luci-app-statistics has no statsd plugin and no `Include` of extra collectd configuration;
   - statsd values would all land under plugin `statsd`, with no LuCI graphs for them;

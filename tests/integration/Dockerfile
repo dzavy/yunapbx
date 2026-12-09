@@ -8,13 +8,17 @@ FROM ${OPENWRT_IMAGE}
 # Install exactly the dependencies the packages declare (yunapbx and its
 # optional yunapbx-* packages), so a dependency missing from the Makefile
 # fails these tests instead of a router.
+# yunapbx-statistics declares its runtime-only dependencies in EXTRA_DEPENDS.
 COPY feed/yunapbx/Makefile /tmp/yunapbx.Makefile
+COPY feed/yunapbx-statistics/Makefile /tmp/yunapbx-statistics.Makefile
 RUN mkdir -p /var/lock /var/run && \
-    PKGS=$(sed -n '/^define Package\/yunapbx\(-[a-z]*\)\{0,1\}$/,/^endef/p' /tmp/yunapbx.Makefile \
-        | tr ' \t\\' '\n\n\n' | sed -n 's/^+//p' | grep -vx yunapbx | sort -u) && \
+    PKGS=$( (sed -n '/^define Package\/yunapbx\(-[a-z]*\)\{0,1\}$/,/^endef/p' /tmp/yunapbx.Makefile /tmp/yunapbx-statistics.Makefile \
+            | tr ' \t\\' '\n\n\n' | sed -n 's/^+//p'; \
+         sed -n 's/^EXTRA_DEPENDS:=//p' /tmp/yunapbx-statistics.Makefile | tr ',' '\n' | awk '{ print $1 }') \
+        | grep -vx yunapbx | sort -u) && \
     [ -n "$PKGS" ] && echo "package dependencies:" $PKGS && \
     TEST_PKGS="asterisk-res-clioriginate asterisk-app-milliwatt" && \
-    apk update && apk add $PKGS $TEST_PKGS && rm /tmp/yunapbx.Makefile
+    apk update && apk add $PKGS $TEST_PKGS && rm /tmp/yunapbx.Makefile /tmp/yunapbx-statistics.Makefile
 
 # Same layout as feed/yunapbx/Makefile installs.
 COPY feed/yunapbx/files/yunapbx.config        /etc/config/yunapbx
@@ -30,10 +34,10 @@ COPY tests/integration/run-in-container.sh    /usr/local/bin/run-tests
 COPY feed/yunapbx/src/libexec/sms-in          /usr/libexec/yunapbx/sms-in
 COPY feed/yunapbx/src/libexec/yunapbx-live    /usr/libexec/yunapbx/yunapbx-live
 # yunapbx-statistics (collectd runs the collector).
-COPY feed/yunapbx/src/libexec/collectd-yunapbx /usr/libexec/yunapbx/collectd-yunapbx
-COPY feed/yunapbx/files/yunapbx-statistics.uci-defaults /etc/uci-defaults/93-yunapbx-statistics
-COPY feed/yunapbx/files/statistics/acl.json   /usr/share/acl.d/yunapbx-statistics.json
-COPY feed/yunapbx/files/statistics/yunapbx.js /www/luci-static/resources/statistics/rrdtool/definitions/yunapbx.js
+COPY feed/yunapbx-statistics/src/collectd-yunapbx /usr/libexec/yunapbx/collectd-yunapbx
+COPY feed/yunapbx-statistics/files/yunapbx-statistics.uci-defaults /etc/uci-defaults/93-yunapbx-statistics
+COPY feed/yunapbx-statistics/files/acl.json /usr/share/acl.d/yunapbx-statistics.json
+COPY feed/yunapbx-statistics/files/yunapbx.js /www/luci-static/resources/statistics/rrdtool/definitions/yunapbx.js
 RUN mkdir -p /usr/share/yunapbx/modules && \
     touch /usr/share/yunapbx/modules/recording /usr/share/yunapbx/modules/dongle && \
     . /lib/functions.sh && group_add_user dialout asterisk

@@ -186,46 +186,6 @@ define Package/yunapbx-dongle/postrm
 exit 0
 endef
 
-define Package/yunapbx-statistics
-  SECTION:=net
-  CATEGORY:=Network
-  SUBMENU:=Telephony
-  TITLE:=YunaPBX graphs in luci-app-statistics
-  DEPENDS:=+yunapbx +luci-app-statistics +collectd-mod-exec +collectd-mod-rrdtool
-  PKGARCH:=all
-endef
-
-define Package/yunapbx-statistics/description
-  Graphs of calls, phones, trunks, ring groups and conferences over time
-  under Statistics -> Graphs -> Telephony. collectd samples what
-  yunapbx-live knows (Status -> Telephony) every collectd interval.
-endef
-
-define Package/yunapbx-statistics/install
-	$(INSTALL_DIR) $(1)/usr/libexec/yunapbx $(1)/etc/uci-defaults $(1)/usr/share/acl.d
-	$(INSTALL_BIN) ./src/libexec/collectd-yunapbx $(1)/usr/libexec/yunapbx/collectd-yunapbx
-	$(INSTALL_BIN) ./files/yunapbx-statistics.uci-defaults $(1)/etc/uci-defaults/93-yunapbx-statistics
-	$(INSTALL_DATA) ./files/statistics/acl.json $(1)/usr/share/acl.d/yunapbx-statistics.json
-	$(INSTALL_DIR) $(1)/www/luci-static/resources/statistics/rrdtool/definitions
-	$(INSTALL_DATA) ./files/statistics/yunapbx.js $(1)/www/luci-static/resources/statistics/rrdtool/definitions/yunapbx.js
-endef
-
-# ubusd reads its ACLs again on SIGHUP (the collector runs as nobody).
-define Package/yunapbx-statistics/postinst
-#!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || killall -HUP ubusd 2>/dev/null
-exit 0
-endef
-
-define Package/yunapbx-statistics/prerm
-#!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] && exit 0
-uci -q delete luci_statistics.yunapbx && uci commit luci_statistics
-/etc/init.d/luci_statistics enabled 2>/dev/null && /etc/init.d/luci_statistics restart >/dev/null 2>&1
-exit 0
-endef
-
 $(eval $(call BuildPackage,yunapbx))
 $(eval $(call BuildPackage,yunapbx-recording))
 $(eval $(call BuildPackage,yunapbx-dongle))
-$(eval $(call BuildPackage,yunapbx-statistics))
