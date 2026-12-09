@@ -90,7 +90,45 @@ jobs:
           name: luci-screenshots
           path: shots/
 
+  # The SDK build compiles Asterisk and ~80 other dependencies from source
+  # before packaging our scripts (OpenWrt builds runtime dependencies first),
+  # which takes 30-45 minutes. What goes into the packages is tested by the
+  # integration job, which installs the same files and the dependencies the
+  # Makefile declares; the SDK build adds checks of the package metadata. So
+  # it runs on master (the feed needs it) and elsewhere only when a package
+  # Makefile or this workflow changed.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      packaging: ${{ steps.diff.outputs.packaging }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/master ]; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          base=${PR_BASE:-$PUSH_BEFORE}
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "no base commit to compare with, building"
+            echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "$base" HEAD)
+          echo "$changed"
+          if echo "$changed" | grep -qE '^feed/[^/]+/Makefile$|^\.github/workflows/ci\.yml$'; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "packaging=false" >> "$GITHUB_OUTPUT"
+          fi
+
   sdk-build:
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

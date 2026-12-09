@@ -14,7 +14,8 @@ pget() { peer "database get test $1" | sed -n 's/^Value: //p'; }
 pset() { peer "database put test $1 $2" >/dev/null; }
 reset() { peer 'database deltree test' >/dev/null; }
 
-# wait_for TIMEOUT CMD...: retry CMD once a second.
+# wait_for TIMEOUT CMD...: retry CMD once a second. CMD is run again on every
+# try, so anything that must be re-read belongs in a function, not in "$(...)".
 wait_for() {
 	t=$1; shift
 	while [ "$t" -gt 0 ]; do
@@ -24,11 +25,13 @@ wait_for() {
 	return 1
 }
 
+has_status() { [ -n "$(pget status)" ]; }
+
 # call FROM NUMBER [SECONDS]: originate a test call and wait for its result.
 call() {
 	peer "database del test status" >/dev/null
 	peer "channel originate Local/$2@t-$1 application Wait ${3:-4}" >/dev/null
-	wait_for 40 test -n "$(pget status)"
+	wait_for 40 has_status
 	pget status
 }
 
@@ -37,7 +40,7 @@ call_talk() {
 	peer "database del test status" >/dev/null
 	pset talk "$3"
 	peer "channel originate Local/$2@t-$1 extension s@talk" >/dev/null
-	wait_for 40 test -n "$(pget status)"
+	wait_for 40 has_status
 	pget status
 }
 

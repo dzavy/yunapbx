@@ -44,7 +44,9 @@ echo "src-link yunapbx /path/to/yunapbx/feed" >> feeds.conf
 make package/luci-app-yunapbx/compile
 ```
 
-CI builds both packages with the OpenWrt SDK on every push.
+CI builds both packages with the OpenWrt SDK on `master`, and on other
+branches and pull requests when a package Makefile changes. That build takes
+30-45 minutes because the SDK first compiles Asterisk and its dependencies.
 
 ## Installing from the package feed
 
