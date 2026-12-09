@@ -12,6 +12,7 @@ export const RELOAD = [
 	[ 'rtp.conf',        'module reload res_rtp_asterisk.so' ],
 	[ 'pjsip.conf',      'module reload res_pjsip.so' ],
 	[ 'manager.conf',    'manager reload' ],
+	[ 'logger.conf',     'logger reload' ],
 	[ 'voicemail.conf',  'module reload app_voicemail.so' ],
 	[ 'cdr.conf',        'module reload cdr' ],
 	[ 'cdr_custom.conf', 'module reload cdr_custom.so' ],

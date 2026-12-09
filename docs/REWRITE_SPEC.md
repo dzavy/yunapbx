@@ -113,6 +113,7 @@ LuCI view (JS) ──uci set/commit──▶ /etc/config/yunapbx
 | `pjsip.conf` | transport(s), phone endpoints/auths/aors, trunk registrations/endpoints/identify |
 | `rtp.conf` | RTP port range |
 | `manager.conf` | AMI: disabled until needed; bound to localhost when enabled |
+| `logger.conf` | notices, warnings, errors and security events to syslog (`local0`): `logread`, LuCI's System Log and OpenWrt's remote syslog setting. No log files in RAM; `queue_log` off. |
 | `extensions.conf` | full dialplan (§5) |
 | `voicemail.conf` | mailboxes, email settings |
 | `musiconhold.conf` | MOH classes |
@@ -532,7 +533,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 13. **Settings:** global, SIP (ports, optional public address, detected local networks, links to Network → Interfaces / Firewall), SMTP (with a "send test email" button), voicemail and feature codes.
 14. **Diagnostics:**
     - view generated config files (read-only);
-    - Asterisk log tail;
+    - Asterisk log tail, from `logread` (Asterisk's lines only);
     - "originate test call to phone X";
     - SIP debug toggle;
     - "revert generated config".

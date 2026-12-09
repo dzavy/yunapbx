@@ -18,11 +18,13 @@ yunapbx-gen apply >/dev/null 2>&1
 # A sound for the playback test (smoke.js).
 sox_ng -n -r 8000 -c 1 -b 16 /etc/yunapbx/sounds/welcome.wav synth 1 sine 440 2>/dev/null
 mkdir -p /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk
+# Asterisk logs to the system log: ubusd and logd first.
+ubusd &
+sleep 1
+logd -S 256 2>/dev/null &
 asterisk
 # Package uci-defaults normally run at first boot.
 (cd /etc/uci-defaults && for f in *; do [ "$f" = 90-yunapbx ] || sh "./$f" >/dev/null 2>&1; done)
-ubusd &
-sleep 1
 ucode /usr/local/bin/fake-system.uc &
 rpcd &
 sleep 1

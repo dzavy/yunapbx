@@ -15,6 +15,7 @@ import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as asterisk from 'yunapbx.asterisk';
 import { sound_dir, moh_dir, moh_classes, recording } from 'yunapbx.model';
 import { dongles, sms_dir } from 'yunapbx.dongle';
+import { restore_sip_channel } from 'yunapbx.diag';
 import { read_file, write_file, chown_names, is_dir, mkdir_p, rm_rf, list_files, run, shell_quote } from 'yunapbx.util';
 
 export const DEFAULTS = {
@@ -302,6 +303,8 @@ function do_reload(o, report, files) {
 	let results = asterisk.reload(o.asterisk, files);
 	for (let r in results)
 		push(report.reload, r);
+	if ('logger.conf' in files)
+		restore_sip_channel({ asterisk: o.asterisk });
 	return length(filter(results, (r) => !r.ok)) == 0;
 }
 

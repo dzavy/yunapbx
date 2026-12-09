@@ -23,6 +23,22 @@ function render_rtp(m) {
 	]);
 }
 
+// Asterisk's own log goes to the system log (logread, LuCI's System Log,
+// OpenWrt's remote syslog), not to files in RAM. The full SIP trace is a
+// temporary channel added by diag.sip_debug while SIP logging is on.
+// queue_log is off: nothing reads it, and it would grow in /var/log.
+function render_logger(m) {
+	return file([
+		section('general', [
+			[ 'queue_log', 'no' ],
+		]),
+		section('logfiles', [
+			[ 'console', 'notice,warning,error' ],
+			[ 'syslog.local0', 'notice,warning,error,security' ],
+		]),
+	]);
+}
+
 // AMI stays disabled until a feature needs it. Managing the file ensures no
 // sample/default manager.conf with well-known credentials is ever active.
 function render_manager(m) {
@@ -74,6 +90,7 @@ export const FILES = [
 	[ 'rtp.conf',        render_rtp,        420 ],               // 0644
 	[ 'pjsip.conf',      render_pjsip,      416, 'root:asterisk' ], // 0640
 	[ 'manager.conf',    render_manager,    420 ],
+	[ 'logger.conf',     render_logger,     420 ],
 	[ 'voicemail.conf',  render_voicemail,  416, 'root:asterisk' ],
 	[ 'cdr.conf',        render_cdr,        420 ],
 	[ 'cdr_custom.conf', render_cdr_custom, 420 ],

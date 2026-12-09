@@ -134,7 +134,7 @@ pset alice_mode ignore
 st=$(call_talk bob 201 15)
 expect "unanswered call goes to voicemail" "$st" ANSWER
 vm=/var/spool/asterisk/voicemail/default/201/INBOX
-wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; grep -i voicemail /var/log/asterisk/messages* 2>/dev/null | tail -20)"
+wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; logread | grep -i voicemail | tail -20)"
 
 # --- Phase 2: ring group, IVR, conference, parking, recording ---------------------
 reset
@@ -252,7 +252,7 @@ import { log_read } from 'yunapbx.dongle';
 let r = log_read('$smslog', 1)[0];
 print(r?.trunk, '|', r?.dir, '|', r?.number, '|', r?.text);
 " 2>&1)
-expect "received SMS logged" "$got" "gsm|in|+420777000333|$smstext" "$(tail -5 /var/log/asterisk/messages* 2>/dev/null)"
+expect "received SMS logged" "$got" "gsm|in|+420777000333|$smstext" "$(logread | tail -5)"
 expect "SMS log private, owned by asterisk" "$(ls -l $smslog | awk '{print $1, $3}')" "-rw-r----- asterisk"
 
 sent=$(ucode -e "

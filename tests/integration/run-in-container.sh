@@ -23,9 +23,15 @@ fi
 # 2. Start Asterisk with the generated configuration. (On a router the
 #    asterisk init script creates these directories; there is no procd here.)
 #    Like the init script, run it as the asterisk user.
+#    Asterisk logs to the system log: start ubusd and logd as procd would.
 for d in /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk; do
 	mkdir -p $d && chown asterisk:asterisk $d
 done
+mkdir -p /var/run
+ubusd &
+sleep 1
+logd -S 256 2>/dev/null &
+sleep 1
 asterisk -U asterisk
 i=0
 until rx 'core waitfullybooted' | grep -q 'fully booted'; do
@@ -33,7 +39,7 @@ until rx 'core waitfullybooted' | grep -q 'fully booted'; do
 	[ "$i" -gt 30 ] && break
 	sleep 1
 done
-rx 'core show version' | grep -q '^Asterisk' && pass "asterisk running" || { fail "asterisk running"; tail -50 /var/log/asterisk/messages* 2>/dev/null; exit 1; }
+rx 'core show version' | grep -q '^Asterisk' && pass "asterisk running" || { fail "asterisk running"; logread | tail -50; exit 1; }
 
 out=$(rx 'pjsip show transports')
 echo "$out" | grep -q '0.0.0.0:5060' && pass "pjsip transport on 5060" || fail "pjsip transport on 5060" "$out"
@@ -132,6 +138,18 @@ echo "$out" | grep -qw gsm && rx 'core show translation paths gsm' | grep -q 'gs
 
 out=$(rx 'dialplan show')
 echo "$out" | grep -qi 'warning\|error' && fail "dialplan warnings" "$out" || pass "dialplan loads cleanly"
+
+# Asterisk's notices reach the system log and Diagnostics; no log file in RAM.
+# (Calling a missing extension logs a NOTICE naming it.)
+rx "channel originate Local/yunapbx-syslog-test@yuna-reject application Wait 1" >/dev/null
+has_notice() { logread | grep -q 'yunapbx-syslog-test'; }
+i=0; until has_notice || [ $i -ge 10 ]; do sleep 1; i=$((i + 1)); done
+out=$(ucode -e "import { log_tail } from 'yunapbx.diag'; print(log_tail(null, 'messages', 50).text);" 2>&1)
+if echo "$out" | grep -q 'yunapbx-syslog-test' && [ ! -e /var/log/asterisk/messages.log ]; then
+	pass "Asterisk logs to syslog, shown in Diagnostics"
+else
+	fail "Asterisk logs to syslog, shown in Diagnostics" "$(logread | tail -5; echo "--"; echo "$out"; ls /var/log/asterisk)"
+fi
 
 ls -l /var/etc/yunapbx/ > /tmp/perms
 grep -q -- '-rw-r----- .* root .*asterisk .* pjsip.conf' /tmp/perms && grep -q -- '-rw------- .* asterisk .*asterisk .* msmtprc' /tmp/perms \

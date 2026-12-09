@@ -35,9 +35,13 @@ let m = validate(cfg(
 )).model;
 
 // --- log tail ------------------------------------------------------------------
-fs.writefile(`${tmp}/log/messages.log`, 'one\ntwo\nthree\n');
-is(diag.log_tail(o, 'messages', 2), { log: 'messages', text: 'two\nthree\n' }, 'last lines of the log');
-is(diag.log_tail(o, 'messages', 'x; reboot').text, 'one\ntwo\nthree\n', 'bad line count falls back to the default');
+// A fake logread: prints its arguments, then three log lines.
+fs.writefile(`${tmp}/logread`, `#!/bin/sh\necho "$@" > '${tmp}/logread-args'\nprintf 'one\\ntwo\\nthree\\n'\n`);
+fs.chmod(`${tmp}/logread`, 493);
+let lo = { ...o, logread: `${tmp}/logread` };
+is(diag.log_tail(lo, 'messages', 2), { log: 'messages', text: 'two\nthree\n' }, 'last lines of the system log');
+is(replace(fs.readfile(`${tmp}/logread-args`), /\n$/, ''), '-e ^asterisk[:[]', 'only Asterisk lines');
+is(diag.log_tail(lo, 'messages', 'x; reboot').text, 'one\ntwo\nthree\n', 'bad line count falls back to the default');
 is(diag.log_tail(o, 'sip'), { log: 'sip', text: '', enabled: false }, 'no SIP trace while off');
 
 // --- test call -----------------------------------------------------------------------
