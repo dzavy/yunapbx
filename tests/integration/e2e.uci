@@ -1,0 +1,67 @@
+# PBX configuration for the end-to-end call tests (tests/integration/e2e.sh).
+config settings 'settings'
+	option country_code '420'
+	option ext_min_len '3'
+	option ext_max_len '4'
+
+config sip 'sip'
+	option sip_port '5060'
+
+config voicemail 'voicemail'
+	option max_msg_secs '60'
+
+config phone 'alice'
+	option number '201'
+	option name 'Alice'
+	option secret 'Xk9pQ2mZ7vLwT4'
+	option vm_pin '4711'
+	option ring_timeout '5'
+	option codec 'alaw'
+	list route 'national'
+
+config phone 'bob'
+	option number '202'
+	option name 'Bob'
+	option secret 'Rt5yU8iO1pAsD3'
+	option voicemail '0'
+	option ring_timeout '5'
+	option codec 'alaw'
+	list route 'national'
+
+config trunk 'prov'
+	option name 'Provider'
+	option host '127.0.0.2'
+	option port '5070'
+	option username '420222333444'
+	option secret 'tRunk-Secret1'
+	option cid_method 'pai'
+	option qualify '0'
+	option inbound_dest 'phone:bob'
+
+config emergency
+	option number '112'
+
+config route 'national'
+	option name 'National'
+	option prefix '0'
+	option min_len '9'
+	option max_len '9'
+	option strip '1'
+	option prepend '420'
+	list trunk 'prov'
+
+config cid_map
+	option first '200'
+	option last '209'
+	option prefix '420222333'
+	option add '100'
+
+config caller_rule
+	option match '0900'
+	option action 'block'
+	option block 'busy'
+
+config did
+	option did '420222333200'
+	option did_end '420222333299'
+	option strip '9'

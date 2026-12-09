@@ -1,0 +1,11 @@
+# Router behind another NAT (WAN address is private): public address set,
+# custom ports, an extra guest zone, sections in a different order.
+
+config sip 'sip'
+	option sip_port '5070'
+	option rtp_start '16000'
+	option rtp_end '16100'
+	option external_address 'pbx.example.com'
+
+config settings 'settings'
+	option country_code '44'

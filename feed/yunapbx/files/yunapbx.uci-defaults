@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# First-boot / install setup for YunaPBX. Runs once from /etc/uci-defaults.
+
+MANAGED="pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf"
+ASTDIR=/etc/asterisk
+LIVE=/var/etc/yunapbx
+
+# 1. Replace the Asterisk config files YunaPBX manages with include stubs.
+#    The original is kept once as <file>.yunapbx-orig.
+for f in $MANAGED; do
+	conf="$ASTDIR/$f"
+	if [ -f "$conf" ] && grep -q '^; Managed by YunaPBX' "$conf"; then
+		continue
+	fi
+	[ -f "$conf" ] && [ ! -e "$conf.yunapbx-orig" ] && mv "$conf" "$conf.yunapbx-orig"
+	cat > "$conf" <<STUB
+; Managed by YunaPBX. Configure via LuCI (Services -> PBX) or /etc/config/yunapbx.
+; The generated configuration is in $LIVE/$f
+; The original file was saved as $f.yunapbx-orig
+#tryinclude "$LIVE/$f"
+STUB
+done
+
+# 2. The asterisk package refuses to start unless enabled in its UCI config.
+if [ -f /etc/config/asterisk ] && [ "$(uci -q get asterisk.general.enabled)" != "1" ]; then
+	uci -q set asterisk.general.enabled=1
+	uci -q commit asterisk
+fi
+
+# 3. Generate now, so the files exist before Asterisk starts.
+/etc/init.d/yunapbx enable
+/usr/sbin/yunapbx-gen apply >/dev/null 2>&1
+
+exit 0

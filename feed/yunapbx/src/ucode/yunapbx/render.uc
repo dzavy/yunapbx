@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Renders a validated model (see validate.uc) into Asterisk config files.
+//
+// Output must be deterministic (no timestamps, stable ordering) so it can be
+// compared against golden files in tests/. Values reaching this module have
+// already been validated; nothing here escapes or sanitises input.
+'use strict';
+
+import { section, file } from 'yunapbx.conf';
+import { render_pjsip } from 'yunapbx.pjsip';
+import { render_extensions } from 'yunapbx.dialplan';
+import { render_voicemail, render_msmtprc } from 'yunapbx.voicemail';
+
+function render_rtp(m) {
+	return file([
+		section('general', [
+			[ 'rtpstart', m.sip.rtp_start ],
+			[ 'rtpend', m.sip.rtp_end ],
+		]),
+	]);
+}
+
+// AMI stays disabled until a feature needs it. Managing the file ensures no
+// sample/default manager.conf with well-known credentials is ever active.
+function render_manager(m) {
+	return file([
+		section('general', [
+			[ 'enabled', 'no' ],
+			[ 'bindaddr', '127.0.0.1' ],
+			[ 'port', '5038' ],
+		]),
+	]);
+}
+
+function render_cdr(m) {
+	return file([
+		section('general', [
+			[ 'enable', 'yes' ],
+			[ 'unanswered', 'yes' ],
+			[ 'congestion', 'yes' ],
+		]),
+	]);
+}
+
+// Call history (spec 5.6): one CSV line per call leg in
+// /var/log/asterisk/cdr-custom/Master.csv. Column order is fixed; the rpcd
+// call history reader depends on it.
+export const CDR_COLUMNS = [
+	'start', 'answer', 'end', 'clid', 'src', 'dst', 'dcontext',
+	'channel', 'dstchannel', 'disposition', 'duration', 'billsec',
+	'uniqueid', 'yuna_dir', 'yuna_trunk', 'yuna_did',
+];
+
+function render_cdr_custom(m) {
+	let cols = map(CDR_COLUMNS, (c) => `\${CSV_QUOTE(\${CDR(${c})})}`);
+	return file([
+		section('mappings', [
+			`Master.csv => ${join(',', cols)}`,
+		]),
+	]);
+}
+
+// [ name, renderer, file mode, owner ]. Order here is also reload order.
+// Files holding secrets are not world-readable; Asterisk reads them as
+// group asterisk.
+export const FILES = [
+	[ 'rtp.conf',        render_rtp,        420 ],               // 0644
+	[ 'pjsip.conf',      render_pjsip,      416, 'root:asterisk' ], // 0640
+	[ 'manager.conf',    render_manager,    420 ],
+	[ 'voicemail.conf',  render_voicemail,  416, 'root:asterisk' ],
+	[ 'cdr.conf',        render_cdr,        420 ],
+	[ 'cdr_custom.conf', render_cdr_custom, 420 ],
+	[ 'extensions.conf', render_extensions, 420 ],
+	[ 'msmtprc',         render_msmtprc,    384, 'asterisk:asterisk' ], // 0600
+];
+
+// model: validated config (validate.uc); net: router facts (netinfo.uc).
+// Returns { "<file name>": "<content>", ... }; renderers returning null
+// produce no file.
+export function render(model, net) {
+	let out = {};
+	for (let f in FILES) {
+		let content = f[1](model, net ?? { local_nets: [] });
+		if (content != null)
+			out[f[0]] = content;
+	}
+	return out;
+};
+
+export function file_meta(name) {
+	for (let f in FILES)
+		if (f[0] == name)
+			return { mode: f[2], owner: f[3] };
+	return { mode: 420 };
+};

@@ -1,0 +1,33 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Generates Asterisk configuration from /etc/config/yunapbx.
+# Runs before asterisk at boot (generated files live on tmpfs) and on every
+# commit of the yunapbx UCI config (procd reload trigger).
+
+START=45
+USE_PROCD=1
+
+GEN=/usr/sbin/yunapbx-gen
+
+generate() {
+	# Errors are recorded in /var/run/yunapbx/last_apply.json and shown in
+	# LuCI; on failure the previous configuration stays active.
+	$GEN apply > /dev/null || logger -t yunapbx "apply failed, see: yunapbx-gen report"
+}
+
+start_service() {
+	generate
+}
+
+reload_service() {
+	generate
+}
+
+service_triggers() {
+	procd_add_reload_trigger "yunapbx"
+	# Local networks are derived from interfaces and firewall zones, so
+	# regenerate when those change.
+	procd_add_reload_trigger "firewall"
+	procd_add_raw_trigger "interface.*" 2000 /etc/init.d/yunapbx reload
+}

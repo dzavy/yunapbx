@@ -1,0 +1,33 @@
+# Integration test: YunaPBX backend + real Asterisk on an OpenWrt rootfs.
+# Build from the repository root:
+#   docker build -f tests/integration/Dockerfile -t yunapbx-it .
+#   docker run --rm yunapbx-it
+ARG OPENWRT_IMAGE=openwrt/rootfs:x86-64-openwrt-25.12
+FROM ${OPENWRT_IMAGE}
+
+# Install exactly the dependencies the package declares, so a dependency
+# missing from the Makefile fails these tests instead of a router.
+COPY feed/yunapbx/Makefile /tmp/yunapbx.Makefile
+RUN mkdir -p /var/lock /var/run && \
+    PKGS=$(sed -n '/^define Package\/yunapbx$/,/^endef/p' /tmp/yunapbx.Makefile \
+        | tr ' \t\\' '\n\n\n' | sed -n 's/^+//p') && \
+    [ -n "$PKGS" ] && echo "package dependencies:" $PKGS && \
+    TEST_PKGS="asterisk-res-clioriginate asterisk-app-milliwatt" && \
+    apk update && apk add $PKGS $TEST_PKGS && rm /tmp/yunapbx.Makefile
+
+# Same layout as feed/yunapbx/Makefile installs.
+COPY feed/yunapbx/files/yunapbx.config        /etc/config/yunapbx
+COPY feed/yunapbx/files/yunapbx.init          /etc/init.d/yunapbx
+COPY feed/yunapbx/files/yunapbx.uci-defaults  /etc/uci-defaults/90-yunapbx
+COPY feed/yunapbx/src/sbin/yunapbx-gen        /usr/sbin/yunapbx-gen
+COPY feed/yunapbx/src/yunapbx-gen.uc          /usr/share/yunapbx/yunapbx-gen.uc
+COPY feed/yunapbx/src/ucode/yunapbx/          /usr/share/ucode/yunapbx/
+COPY tests/integration/run-in-container.sh    /usr/local/bin/run-tests
+COPY tests/golden/pbx/config/yunapbx          /usr/local/share/yunapbx-test/pbx.uci
+COPY tests/integration/e2e.uci                /usr/local/share/yunapbx-test/e2e.uci
+COPY tests/integration/e2e.sh                 /usr/local/bin/e2e
+COPY tests/integration/peer/                  /etc/peer/
+
+RUN chmod 0755 /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
+
+CMD ["/bin/sh", "/usr/local/bin/run-tests"]

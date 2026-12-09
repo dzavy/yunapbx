@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// rpcd ucode plugin: ubus object "yunapbx" used by luci-app-yunapbx.
+// Installed as /usr/share/rpcd/ucode/yunapbx. Access is controlled by
+// /usr/share/rpcd/acl.d/luci-app-yunapbx.json.
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import * as gen from 'yunapbx.apply';
+import * as asterisk from 'yunapbx.asterisk';
+import { gather as gather_netinfo } from 'yunapbx.netinfo';
+import * as live from 'yunapbx.live';
+import { history } from 'yunapbx.cdr';
+import { run, shell_quote, is_dir } from 'yunapbx.util';
+
+const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+// Uniform random string from /dev/urandom using rejection sampling.
+function random_string(alphabet, len) {
+	let n = length(alphabet);
+	let limit = 256 - (256 % n);
+	let f = fs.open('/dev/urandom', 'r');
+	if (!f)
+		return null;
+	let out = '';
+	while (length(out) < len) {
+		let buf = f.read(64);
+		for (let i = 0; i < length(buf) && length(out) < len; i++) {
+			let b = ord(buf, i);
+			if (b < limit)
+				out += substr(alphabet, b % n, 1);
+		}
+	}
+	f.close();
+	return out;
+}
+
+function storage_status() {
+	let path = cursor().get('yunapbx', 'settings', 'storage');
+	let st = { path: path ?? null, available: false };
+	if (!path || !is_dir(path))
+		return st;
+	st.available = true;
+	// POSIX df output: Filesystem 1024-blocks Used Available Capacity Mounted
+	let r = run(`df -Pk ${shell_quote(path)}`);
+	let lines = split(trim(r.output), '\n');
+	let m = match(lines[length(lines) - 1] ?? '', /^[^ ]+ +([0-9]+) +([0-9]+) +([0-9]+) /);
+	if (m) {
+		st.total_kb = int(m[1]);
+		st.used_kb  = int(m[2]);
+		st.free_kb  = int(m[3]);
+	}
+	return st;
+}
+
+const methods = {
+	status: {
+		call: function() {
+			return {
+				asterisk: asterisk.status(gen.DEFAULTS.asterisk),
+				storage: storage_status(),
+				// Detected from Network -> Interfaces / Firewall.
+				network: gather_netinfo(),
+			};
+		}
+	},
+
+	last_apply: {
+		call: function() {
+			return gen.read_report() ?? { status: 'never' };
+		}
+	},
+
+	generated_files: {
+		call: function() {
+			return { files: gen.generated_files() };
+		}
+	},
+
+	generated_file: {
+		args: { name: 'name' },
+		call: function(req) {
+			// generated_file() only serves names that exist in the live dir.
+			let content = gen.generated_file(null, req.args?.name);
+			if (content == null)
+				return { error: 'No such file' };
+			return { name: req.args.name, content: content };
+		}
+	},
+
+	revert: {
+		call: function() {
+			return gen.revert();
+		}
+	},
+
+	// Registrations, contacts, active channels, forward/DND state.
+	live_status: {
+		call: function() {
+			let bin = gen.DEFAULTS.asterisk;
+			let m = gen.model();
+			if (!m)
+				return { error: 'The configuration is invalid; apply it first' };
+			if (!asterisk.running(bin))
+				return { running: false };
+			return { running: true, ...live.status(bin, m) };
+		}
+	},
+
+	clear_feature: {
+		args: { number: 'number', key: 'key' },
+		call: function(req) {
+			return live.clear_feature(gen.DEFAULTS.asterisk, req.args?.number, req.args?.key);
+		}
+	},
+
+	call_history: {
+		args: { limit: 100, offset: 0, search: 'search', direction: 'direction' },
+		call: function(req) {
+			let a = req.args ?? {};
+			return history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
+		}
+	},
+
+	gen_secret: {
+		args: { kind: 'kind' },
+		call: function(req) {
+			switch (req.args?.kind) {
+			case 'pin':
+				return { value: random_string('0123456789', 6) };
+			case 'secret':
+			default:
+				return { value: random_string(ALNUM, 24) };
+			}
+		}
+	},
+};
+
+return { yunapbx: methods };

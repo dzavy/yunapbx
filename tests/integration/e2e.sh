@@ -1,0 +1,150 @@
+#!/bin/sh
+# End-to-end call tests (spec 11, "Phase 1 is done when"). Runs inside the
+# integration container after run-in-container.sh has started the PBX.
+# A second Asterisk ("peer", config in /etc/peer) plays the phones alice
+# (201) and bob (202) and the SIP provider.
+set -u
+PASS=0
+FAIL=0
+pass() { PASS=$((PASS + 1)); echo "PASS e2e: $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "FAIL e2e: $1"; [ -n "${2:-}" ] && echo "$2" | sed 's/^/    /'; }
+pbx()  { asterisk -rx "$1" 2>&1 | grep -v 'seeding global EID'; }
+peer() { asterisk -C /etc/peer/asterisk.conf -rx "$1" 2>&1 | grep -v 'seeding global EID'; }
+pget() { peer "database get test $1" | sed -n 's/^Value: //p'; }
+pset() { peer "database put test $1 $2" >/dev/null; }
+reset() { peer 'database deltree test' >/dev/null; }
+
+# wait_for TIMEOUT CMD...: retry CMD once a second. CMD is run again on every
+# try, so anything that must be re-read belongs in a function, not in "$(...)".
+wait_for() {
+	t=$1; shift
+	while [ "$t" -gt 0 ]; do
+		"$@" >/dev/null 2>&1 && return 0
+		t=$((t - 1)); sleep 1
+	done
+	return 1
+}
+
+has_status() { [ -n "$(pget status)" ]; }
+
+# call FROM NUMBER [SECONDS]: originate a test call and wait for its result.
+call() {
+	peer "database del test status" >/dev/null
+	peer "channel originate Local/$2@t-$1 application Wait ${3:-4}" >/dev/null
+	wait_for 40 has_status
+	pget status
+}
+
+# call_talk FROM NUMBER SECONDS: like call, but the caller sends a tone.
+call_talk() {
+	peer "database del test status" >/dev/null
+	pset talk "$3"
+	peer "channel originate Local/$2@t-$1 extension s@talk" >/dev/null
+	wait_for 40 has_status
+	pget status
+}
+
+expect() { # name got want [details]
+	if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', expected '$3')" "${4:-}"; fi
+}
+
+# --- PBX with the e2e configuration -------------------------------------------
+cp /usr/local/share/yunapbx-test/e2e.uci /etc/config/yunapbx
+yunapbx-gen apply > /tmp/e2e-apply.json || { fail "apply e2e config" "$(cat /tmp/e2e-apply.json)"; exit 1; }
+
+mkdir -p /var/run/peer /var/log/peer /var/lib/peer /var/spool/peer /var/cache/peer
+asterisk -C /etc/peer/asterisk.conf
+wait_for 30 sh -c "asterisk -C /etc/peer/asterisk.conf -rx 'core waitfullybooted' 2>/dev/null | grep -q booted"
+
+registered() { pbx 'pjsip show contacts' | grep -q "Contact:  $1/sip:.*Avail"; }
+if wait_for 30 registered 201 && wait_for 10 registered 202; then
+	pass "phones registered"
+else
+	fail "phones registered" "$(pbx 'pjsip show contacts'; peer 'pjsip show registrations')"
+fi
+trunk_up() { pbx 'pjsip show registrations' | grep -q 'trunk-prov/.*Registered'; }
+wait_for 30 trunk_up && pass "trunk registered" || fail "trunk registered" "$(pbx 'pjsip show registrations')"
+
+# --- live status as LuCI sees it ----------------------------------------------
+live=$(ucode -e "
+import * as gen from 'yunapbx.apply';
+import * as live from 'yunapbx.live';
+let s = live.status('/usr/sbin/asterisk', gen.model());
+print(s.phones.alice.registered, ' ', s.phones.bob.registered, ' ', s.trunks.prov.registration, '\n');
+" 2>&1)
+expect "live status parses real output" "$live" "true true Registered"
+
+# --- internal call ------------------------------------------------------------------
+reset
+st=$(call alice 202)
+expect "alice calls bob: answered" "$st" ANSWER
+expect "alice calls bob: caller ID" "$(pget bob_cid)" 201
+
+# --- outbound through the trunk -----------------------------------------------------
+reset
+st=$(call alice 0601234567)
+expect "outbound call answered" "$st" ANSWER
+expect "outbound number rewritten by the route" "$(pget prov_exten)" 420601234567
+expect "outbound caller ID from the CID map" "$(pget prov_cid)" 420222333301
+
+reset
+st=$(call bob 112)
+expect "emergency number reaches the trunk" "$(pget prov_exten)" 112
+
+# --- inbound from the trunk ---------------------------------------------------------
+reset
+pset cid +420601234567
+st=$(call prov 420222333202)
+expect "inbound DID range reaches bob" "$st" ANSWER
+expect "inbound caller ID normalised" "$(pget bob_cid)" 0601234567
+
+reset
+pset cid 0900123456
+st=$(call prov 420222333202)
+expect "caller rule blocks premium number" "$st" BUSY
+
+reset
+pset cid 0601234567
+st=$(call prov 420222333999)
+expect "unknown DID goes to the trunk destination (bob)" "$(pget bob_cid)" 0601234567
+
+# --- call forwarding and DND --------------------------------------------------------
+reset
+call alice '*72202' >/dev/null
+expect "forward stored in AstDB" "$(pbx 'database get YUNA/cfu 201' | sed -n 's/^Value: //p')" 202
+pset cid 0601234567
+st=$(call prov 420222333201)
+expect "call to alice forwarded to bob" "$(pget bob_cid)" 0601234567
+call alice '*73' >/dev/null
+pbx 'database show YUNA' | grep -q cfu && fail "forward cleared" || pass "forward cleared"
+
+reset
+call bob '*78' >/dev/null
+st=$(call alice 202)
+expect "DND: caller gets busy" "$st" BUSY
+call bob '*79' >/dev/null
+reset
+st=$(call alice 202)
+expect "DND off: answered again" "$st" ANSWER
+
+# --- voicemail ------------------------------------------------------------------
+reset
+pset alice_mode ignore
+st=$(call_talk bob 201 15)
+expect "unanswered call goes to voicemail" "$st" ANSWER
+vm=/var/spool/asterisk/voicemail/default/201/INBOX
+wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; grep -i voicemail /var/log/asterisk/messages* 2>/dev/null | tail -20)"
+
+# --- call history -------------------------------------------------------------------
+hist=$(ucode -e "
+import { history } from 'yunapbx.cdr';
+let h = history({ direction: 'out' });
+print(h.total > 0 ? h.rows[h.total - 1].yuna_trunk : 'none', ' ', history({ direction: 'in' }).rows[0]?.yuna_did, '\n');
+" 2>&1)
+# The newest inbound call is the forwarding test, to DID ...201.
+expect "call history records trunk and DID" "$hist" "prov 420222333201"
+
+asterisk -C /etc/peer/asterisk.conf -rx 'core stop now' >/dev/null 2>&1
+echo
+echo "e2e: $PASS passed, $FAIL failed"
+[ "$FAIL" = 0 ]

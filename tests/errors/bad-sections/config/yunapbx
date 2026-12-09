@@ -1,0 +1,8 @@
+# Singleton sections must use their fixed names; list/scalar mismatches.
+
+config settings 'general'
+	option country_code '44'
+
+config sip 'sip'
+	list sip_port '5060'
+	list sip_port '5061'
