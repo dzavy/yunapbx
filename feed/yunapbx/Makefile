@@ -50,6 +50,7 @@ define Package/yunapbx
 	+asterisk-codec-g722 \
 	+asterisk-sounds \
 	+msmtp \
+	+qrencode \
 	+ca-bundle \
 	+ucode +ucode-mod-uci +ucode-mod-fs +rpcd-mod-ucode
   PKGARCH:=all

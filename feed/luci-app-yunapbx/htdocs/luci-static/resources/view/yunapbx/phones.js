@@ -6,9 +6,66 @@
 'require ui';
 'require poll';
 'require dom';
+'require rpc';
 'require yunapbx.common as common';
 
 var V = common.validators;
+
+var callPhoneCredentials = rpc.declare({
+	object: 'yunapbx',
+	method: 'phone_credentials',
+	params: [ 'name', 'host', 'format' ]
+});
+
+// Account details and QR code for setting up a softphone. The server
+// address defaults to the one this browser uses to reach the router.
+function showCredentials(section_id) {
+	var host = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': window.location.hostname });
+	var format = E('select', { 'class': 'cbi-input-select' }, [
+		E('option', { 'value': 'wave' }, _('Grandstream Wave (XML)')),
+		E('option', { 'value': 'uri' }, _('SIP address with password'))
+	]);
+	var details = E('div');
+
+	var row = function(title, value) {
+		return E('tr', { 'class': 'tr' }, [
+			E('td', { 'class': 'td left', 'style': 'width:35%' }, title),
+			E('td', { 'class': 'td left' }, E('code', { 'style': 'user-select:all' }, String(value)))
+		]);
+	};
+	var update = function() {
+		return callPhoneCredentials(section_id, host.value.trim(), format.value).then(function(c) {
+			if (c.error)
+				return dom.content(details, E('p', { 'class': 'alert-message warning' }, c.error));
+			dom.content(details, [
+				E('table', { 'class': 'table' }, [
+					row(_('Server'), c.server),
+					row(_('Port'), c.port),
+					row(_('Transport'), c.transport.toUpperCase()),
+					row(_('User name / authentication ID'), c.username),
+					row(_('Password'), c.password)
+				]),
+				c.qr_svg
+					? E('div', { 'style': 'text-align:center' }, [
+						E('img', { 'src': 'data:image/svg+xml;base64,' + btoa(c.qr_svg), 'style': 'width:260px;height:260px;background:#fff' }),
+						E('p', {}, E('em', {}, _('Scan with the softphone. The code contains the password: do not share it.')))
+					])
+					: E('p', {}, E('em', {}, _('Install the qrencode package to show a QR code.')))
+			]);
+		});
+	};
+	host.addEventListener('change', update);
+	format.addEventListener('change', update);
+
+	ui.showModal(_('Softphone set-up: %s').format(uci.get('yunapbx', section_id, 'name') || section_id), [
+		E('div', { 'class': 'cbi-value' }, [ E('label', { 'class': 'cbi-value-title' }, _('Server address')), E('div', { 'class': 'cbi-value-field' }, host) ]),
+		E('div', { 'class': 'cbi-value' }, [ E('label', { 'class': 'cbi-value-title' }, _('QR code for')), E('div', { 'class': 'cbi-value-field' }, format) ]),
+		details,
+		E('p', {}, E('em', {}, _('Phones outside this network need the SIP port opened in Network → Firewall, see Settings → SIP.'))),
+		E('div', { 'class': 'right' }, E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close')))
+	]);
+	return update();
+}
 var FEATURES = { cfu: _('Forward'), cfb: _('Forward if busy'), cfna: _('Forward if no answer'), dnd: _('DND') };
 
 return view.extend({
@@ -112,6 +169,20 @@ return view.extend({
 					return this.renderMoreOptionsModal(sid);
 				}, this));
 			}, this));
+		};
+
+		// "Softphone" next to Edit: saved phones only (the secret must be applied).
+		s.renderRowActions = function(section_id) {
+			var td = form.GridSection.prototype.renderRowActions.apply(this, [ section_id ]);
+			td.lastChild.insertBefore(E('button', {
+				'class': 'btn cbi-button-action',
+				'title': _('Account details and QR code for a softphone'),
+				'click': ui.createHandlerFn(this, function(ev) {
+					ev.preventDefault();
+					return showCredentials(section_id);
+				})
+			}, _('Softphone')), td.lastChild.firstChild);
+			return td;
 		};
 
 		s.tab('general', _('General'));

@@ -60,7 +60,8 @@
 					"test_call",
 					"sip_debug",
 					"test_email",
-					"media_fetch"
+					"media_fetch",
+					"phone_credentials"
 				]
 			},
 			"uci": [

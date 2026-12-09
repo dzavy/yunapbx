@@ -71,6 +71,30 @@ const MODALS = [
 			await page.screenshot({ path: `${outDir}/${name}.png` });
 	}
 
+	// Softphone set-up: account details and a QR code from qrencode.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		const btn = await page.$('.cbi-section-table-row button:has-text("Softphone")');
+		let ok = false, detail = 'no Softphone button';
+		if (btn) {
+			await btn.click();
+			const img = await page.waitForSelector('.modal img[src^="data:image/svg+xml"]', { timeout: 5000 }).catch(() => null);
+			const pw = await page.$('.modal code:text-matches("^[A-Za-z0-9._~+-]{12,}$")');
+			ok = !!img && !!pw;
+			detail = `QR ${img ? 'shown' : 'missing'}, password ${pw ? 'shown' : 'missing'}`;
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/softphone.png` });
+		}
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/softphone (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	// Play a sound: rpcd copies it, LuCI downloads it into an audio player.
 	{
 		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/sounds`);
@@ -95,6 +119,6 @@ const MODALS = [
 	}
 
 	await browser.close();
-	console.log(`\n${PAGES.length + MODALS.length + 1 - failed} passed, ${failed} failed`);
+	console.log(`\n${PAGES.length + MODALS.length + 2 - failed} passed, ${failed} failed`);
 	process.exit(failed ? 1 : 0);
 })();

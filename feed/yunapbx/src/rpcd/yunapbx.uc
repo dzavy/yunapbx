@@ -14,6 +14,7 @@ import * as live from 'yunapbx.live';
 import { history } from 'yunapbx.cdr';
 import * as media from 'yunapbx.media';
 import * as diag from 'yunapbx.diag';
+import { credentials } from 'yunapbx.softphone';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -220,6 +221,16 @@ const methods = {
 		args: { to: 'to' },
 		call: function(req) {
 			return diag.test_email(null, gen.model(), req.args?.to);
+		}
+	},
+
+	// Account details and QR code for a softphone. host: the router's
+	// address as the admin's browser reaches it.
+	phone_credentials: {
+		args: { name: 'name', host: 'host', format: 'format' },
+		call: function(req) {
+			let a = req.args ?? {};
+			return credentials(gen.model(), a.name, a.host, a.format);
 		}
 	},
 
