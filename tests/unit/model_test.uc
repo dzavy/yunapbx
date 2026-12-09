@@ -83,7 +83,7 @@ r = validate(cfg(phone('alice'), [ '@d', 'did', { did: '442071234567', dest: 'ph
 ok(has(r.errors, 'cfg01', 'dest'), 'destination to a missing phone');
 
 r = validate(cfg(phone('alice'), [ '@d', 'did', { did: '442071234567', dest: 'ivr:main' } ]));
-ok(has(r.errors, 'cfg01', 'dest'), 'later-phase destination rejected');
+ok(has(r.errors, 'cfg01', 'dest'), 'destination to a missing IVR');
 
 r = validate(cfg(phone('alice'), [ '@d', 'did', { did: '442071234567', dest: 'voicemail:alice:busy' } ]));
 is(r.errors, [], 'voicemail destination with greeting');

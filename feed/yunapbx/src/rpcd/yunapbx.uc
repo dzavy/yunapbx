@@ -12,6 +12,8 @@ import * as asterisk from 'yunapbx.asterisk';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as live from 'yunapbx.live';
 import { history } from 'yunapbx.cdr';
+import * as media from 'yunapbx.media';
+import * as diag from 'yunapbx.diag';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -120,6 +122,88 @@ const methods = {
 		call: function(req) {
 			let a = req.args ?? {};
 			return history({ limit: a.limit, offset: a.offset, search: a.search, direction: a.direction });
+		}
+	},
+
+	// --- sounds and music on hold (spec 3.13) ---------------------------------
+	// Imports read the file LuCI uploaded to media.UPLOAD; "format" is the
+	// uploaded file's extension.
+	sounds: {
+		call: function() {
+			return media.sounds();
+		}
+	},
+
+	system_sounds: {
+		call: function() {
+			return media.system_sounds();
+		}
+	},
+
+	sound_import: {
+		args: { name: 'name', format: 'format' },
+		call: function(req) {
+			return media.sound_import(null, req.args?.name, req.args?.format);
+		}
+	},
+
+	sound_delete: {
+		args: { name: 'name' },
+		call: function(req) {
+			return media.sound_delete(null, req.args?.name);
+		}
+	},
+
+	moh_list: {
+		call: function() {
+			return media.moh_list();
+		}
+	},
+
+	moh_import: {
+		args: { class: 'class', filename: 'filename', format: 'format' },
+		call: function(req) {
+			let a = req.args ?? {};
+			return media.moh_import(null, a.class, a.filename, a.format);
+		}
+	},
+
+	moh_delete: {
+		args: { class: 'class', file: 'file' },
+		call: function(req) {
+			return media.moh_delete(null, req.args?.class, req.args?.file);
+		}
+	},
+
+	// --- diagnostics ---------------------------------------------------------------
+	// log: "messages" or "sip" (the SIP trace, with the logging state).
+	log_tail: {
+		args: { log: 'log', lines: 200 },
+		call: function(req) {
+			return diag.log_tail(null, req.args?.log, req.args?.lines);
+		}
+	},
+
+	test_call: {
+		args: { number: 'number' },
+		call: function(req) {
+			return diag.test_call(null, gen.model(), req.args?.number);
+		}
+	},
+
+	// enabled: true/false switches SIP message logging; omitted, reports it.
+	sip_debug: {
+		args: { enabled: true },
+		call: function(req) {
+			let e = req.args?.enabled;
+			return diag.sip_debug(null, e == null ? null : (e === true || e === 1 || e === '1'));
+		}
+	},
+
+	test_email: {
+		args: { to: 'to' },
+		call: function(req) {
+			return diag.test_email(null, gen.model(), req.args?.to);
 		}
 	},
 

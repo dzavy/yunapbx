@@ -15,6 +15,10 @@ export const RELOAD = [
 	[ 'voicemail.conf',  'module reload app_voicemail.so' ],
 	[ 'cdr.conf',        'module reload cdr' ],
 	[ 'cdr_custom.conf', 'module reload cdr_custom.so' ],
+	[ 'musiconhold.conf', 'module reload res_musiconhold.so' ],
+	[ 'queues.conf',     'module reload app_queue.so' ],
+	[ 'confbridge.conf', 'module reload app_confbridge.so' ],
+	[ 'res_parking.conf', 'module reload res_parking.so' ],
 	[ 'extensions.conf', 'dialplan reload' ],
 ];
 

@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Destinations (spec 3.2): "phone:alice", "voicemail:alice:busy",
-// "external:0123456", "hangup:busy", "timeswitch:daynight", ...
+// "external:0123456", "hangup:busy", "timeswitch:daynight",
+// "ringgroup:sales", "ivr:main", "conference:board".
 //
 // parse() checks the syntax, find_target() checks that the referenced
 // section exists and goto() turns a destination into a dialplan Goto()
 // target ("context,extension,priority").
 'use strict';
 
-// Kinds that are part of the syntax but implemented in a later phase.
-const LATER = [ 'ringgroup', 'ivr', 'conference' ];
+// Kinds whose target is a named section of the same type.
+const SECTION_KINDS = {
+	timeswitch: 'time switch',
+	ringgroup:  'ring group',
+	ivr:        'IVR',
+	conference: 'conference',
+};
 
 const HANGUP = [ 'busy', 'congestion', 'hangup' ];
 const VM_GREETING = [ 'busy', 'unavail' ];
@@ -21,12 +27,12 @@ export function parse(v) {
 
 	if (length(p) < 2 || target == '')
 		return { error: 'must be a destination like phone:alice' };
-	if (kind in LATER)
-		return { error: `${kind} destinations are not available yet` };
-
 	switch (kind) {
 	case 'phone':
 	case 'timeswitch':
+	case 'ringgroup':
+	case 'ivr':
+	case 'conference':
 		if (length(p) != 2 || !match(target, /^[a-z0-9_]{1,24}$/))
 			return { error: `must be ${kind}:<section name>` };
 		break;
@@ -77,7 +83,10 @@ export function check_target(model, d) {
 		return null;
 	}
 	case 'timeswitch':
-		return by_name(model.timeswitch, d.target) ? null : `time switch "${d.target}" does not exist`;
+	case 'ringgroup':
+	case 'ivr':
+	case 'conference':
+		return by_name(model[d.kind], d.target) ? null : `${SECTION_KINDS[d.kind]} "${d.target}" does not exist`;
 	default:
 		return null;
 	}
@@ -98,6 +107,12 @@ export function goto_target(model, d) {
 		return `yuna-hangup,${d.target},1`;
 	case 'timeswitch':
 		return `ts-${d.target},s,1`;
+	case 'ringgroup':
+		return `rg-${d.target},s,1`;
+	case 'ivr':
+		return `ivr-${d.target},s,1`;
+	case 'conference':
+		return `conf-${d.target},s,1`;
 	}
 };
 

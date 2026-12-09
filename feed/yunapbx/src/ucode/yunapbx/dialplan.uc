@@ -14,6 +14,10 @@
 //   tr-<t>-in           calls from trunk t -> tr-<t>-main -> tr-<t>-did
 //   tf-<tf>             Gosub; returns 1 inside timeframe tf, else 0
 //   ts-<ts>             time switch
+//   rg-<rg>             ring group (Queue); yuna-rg-member rings a member
+//   conf-<c>            conference room (ConfBridge), with PIN check
+//   ivr-<i>             IVR menu (ivr.uc)
+//   yuna-park           parking slots, filled in by res_parking
 //
 // Everything that comes from the network (caller ID, DID) is filtered to
 // dial characters before it is used in an expression.
@@ -22,7 +26,9 @@
 import { section, file, exten } from 'yunapbx.conf';
 import { parse_interval, interval_lines } from 'yunapbx.timeframe';
 import { resolve } from 'yunapbx.dest';
-import { by_name, enabled, outbound_cid, trunks_preferring } from 'yunapbx.model';
+import { by_name, enabled, outbound_cid, trunks_preferring, sound_dir } from 'yunapbx.model';
+import { RG_EMPTY } from 'yunapbx.apps';
+import { ivr_contexts } from 'yunapbx.ivr';
 
 const DIAL_CHARS = '0123456789*#+';
 
@@ -155,7 +161,87 @@ function ctx_int(m) {
 			'Hangup()',
 		]));
 	}
+	for (let rg in m.ringgroup)
+		push(lines, ...exten(rg.number, [ `Goto(rg-${rg['.name']},s,1)` ]));
+	for (let c in m.conference)
+		push(lines, ...exten(c.number, [ `Goto(conf-${c['.name']},s,1)` ]));
+	for (let ivr in m.ivr)
+		if (ivr.number != null)
+			push(lines, ...exten(ivr.number, [ `Goto(ivr-${ivr['.name']},s,1)` ]));
+	if (m.parking.enabled)
+		push(lines, '; Parking number and slots (res_parking.conf).', 'include => yuna-park');
 	return section('yuna-int', lines);
+}
+
+// ---------------------------------------------------------------------------
+// Ring groups and conferences
+
+function dest_or_hangup(m, v) {
+	return (v != null) ? resolve(m, v) : 'yuna-hangup,hangup,1';
+}
+
+function ctx_ringgroups(m) {
+	if (!length(m.ringgroup))
+		return [];
+	let blocks = [
+		section('yuna-rg-member', [
+			'; Queue members are Local channels into here, so DND applies.',
+			...exten('_X.', [
+				'GotoIf($[${DB_EXISTS(YUNA/dnd/${EXTEN})}]?dnd)',
+				'Dial(PJSIP/${EXTEN})',
+				'Hangup()',
+				[ 'dnd', 'Busy(5)' ],
+			]),
+		]),
+	];
+	let empty = join(' | ', map(RG_EMPTY, (st) => `"\${QUEUESTATUS}" = "${st}"`));
+	for (let rg in m.ringgroup) {
+		let n = rg['.name'];
+		// Without music on hold the caller hears ringing ("r").
+		let opts = (rg.moh == null) ? 'r' : '';
+		push(blocks, section(`rg-${n}`, [
+			`; ${rg.name}`,
+			...exten('s', [
+				`Queue(rg-${n},${opts},,,${rg.timeout || ''})`,
+				'GotoIf($["${QUEUESTATUS}" = "TIMEOUT"]?timeout)',
+				`GotoIf($[${empty}]?empty)`,
+				'Hangup()',
+				[ 'timeout', `Goto(${dest_or_hangup(m, rg.dest_timeout)})` ],
+				[ 'empty', `Goto(${dest_or_hangup(m, rg.dest_empty)})` ],
+			]),
+		]));
+	}
+	return blocks;
+}
+
+function ctx_conferences(m) {
+	let blocks = [];
+	for (let c in m.conference) {
+		let n = c['.name'];
+		let user = `ConfBridge(${n},yuna-bridge-${n},yuna-user-${n})`;
+		let apps = [ 'Answer()' ];
+		if (c.pin == null && c.admin_pin == null) {
+			push(apps, user, 'Hangup()');
+		}
+		else {
+			push(apps,
+				'Set(YUNA_TRIES=0)',
+				[ 'ask', 'Read(YUNA_PIN,conf-getpin,12,,1,10)' ],
+				c.admin_pin ? `GotoIf($["\${YUNA_PIN}" = "${c.admin_pin}"]?admin)` : null,
+				c.pin ? `GotoIf($["\${YUNA_PIN}" = "${c.pin}"]?user)`
+				      : 'GotoIf($["${YUNA_PIN}" = ""]?user)',
+				'Set(YUNA_TRIES=$[${YUNA_TRIES} + 1])',
+				'Playback(conf-invalidpin)',
+				'GotoIf($[${YUNA_TRIES} < 3]?ask)',
+				'Hangup()',
+				[ 'user', user ],
+				'Hangup()',
+				c.admin_pin ? [ 'admin', `ConfBridge(${n},yuna-bridge-${n},yuna-admin-${n})` ] : null,
+				c.admin_pin ? 'Hangup()' : null);
+		}
+		push(blocks, section(`conf-${n}`, [ `; ${c.name}`, ...exten('s', apps) ]));
+	}
+	return blocks;
 }
 
 function ctx_ring() {
@@ -207,10 +293,25 @@ function ctx_hangup() {
 	]);
 }
 
-function ctx_fc() {
+function ctx_fc(m) {
 	let set = (key, value) => `Gosub(yuna-fc-set,s,1(${key},${value}))`;
+	let rec = `${sound_dir(m)}/\${YUNA_REC_N}`;
+	// Record sound <n> (phones with allow_record): after the beep, speak
+	// and press # or hang up; the recording is played back.
+	let record = [];
+	for (let p in [ '_*55X', '_*55X.' ])
+		push(record, ...exten(p, [
+			'Answer()',
+			'GotoIf($[${YUNA_REC}]?:yuna-fc-set,s,denied)',
+			'Set(YUNA_REC_N=${FILTER(0123456789,${EXTEN:3})})',
+			`Record(${rec}.wav,3,300,k)`,
+			'Wait(1)',
+			`Playback(${rec})`,
+			'Hangup()',
+		]));
 	return [
 		section('yuna-fc', [
+			...record,
 			...exten('*97', [ 'VoiceMailMain(${YUNA_EXT}@default)', 'Hangup()' ]),
 			...exten('*98', [ 'VoiceMailMain(@default)', 'Hangup()' ]),
 			...exten('_*72X.', [ set('cfu', '${EXTEN:3}') ]),
@@ -398,11 +499,14 @@ export function render_extensions(m) {
 		ctx_ring(),
 		ctx_vm(),
 		ctx_hangup(),
-		...ctx_fc(),
+		...ctx_fc(m),
 		...ctx_emergency(m),
 		...ctx_routes(m),
 		ctx_predial(),
 		...ctx_timeframes(m),
+		...ctx_ringgroups(m),
+		...ctx_conferences(m),
+		...ivr_contexts(m),
 	];
 	// Inbound processing only exists when there is a trunk to call in.
 	if (length(enabled(m.trunk)))

@@ -17,6 +17,7 @@ config phone 'alice'
 	option vm_pin '4711'
 	option ring_timeout '5'
 	option codec 'alaw'
+	option allow_record '1'
 	list route 'national'
 
 config phone 'bob'
@@ -65,3 +66,52 @@ config did
 	option did '420222333200'
 	option did_end '420222333299'
 	option strip '9'
+
+config did
+	option did '420222333600'
+	option dest 'ringgroup:sales'
+
+config ringgroup 'sales'
+	option number '600'
+	option name 'Sales'
+	list member 'alice'
+	list member 'bob'
+	option timeout '20'
+
+config ivr 'main'
+	option name 'Main'
+	option number '700'
+	option timeout '5'
+
+config ivr_action
+	option ivr 'main'
+	option type 'set_var'
+	option name 'dept'
+	option value '2'
+
+config ivr_action
+	option ivr 'main'
+	option type 'if'
+	option var 'dept'
+	option value '9'
+	option dest 'hangup:busy'
+
+config ivr_action
+	option ivr 'main'
+	option type 'play'
+	option sound 'system:beep'
+
+config ivr_option
+	option ivr 'main'
+	option key '1'
+	option dest 'phone:bob'
+
+config conference 'room'
+	option number '800'
+	option name 'Room'
+
+config parking 'parking'
+	option enabled '1'
+	option number '290'
+	option first '291'
+	option last '298'

@@ -118,6 +118,26 @@ function label(v) {
 	return null;
 }
 
+// Sound reference: an uploaded/recorded sound by name ("welcome"), or a
+// prompt shipped with Asterisk ("system:vm-intro", "system:digits/1").
+function sound(v) {
+	if (match(v, /^[a-z0-9_-]{1,32}$/))
+		return null;
+	let m = match(v, /^system:([a-z0-9_-]{1,32}(\/[a-z0-9_-]{1,32})?)$/);
+	if (m)
+		return null;
+	return 'must be a sound name (a-z, 0-9, _ -) or system:<prompt>';
+}
+
+// IVR value: literal text or a reference to an IVR variable, "${NAME}".
+function ivr_value(v) {
+	if (match(v, /^\$\{[A-Za-z][A-Za-z0-9_]{0,23}\}$/))
+		return null;
+	if (match(v, /^[A-Za-z0-9 _.+*#-]{1,64}$/))
+		return null;
+	return 'must be ${NAME} or up to 64 letters, digits, spaces or _ . + * # -';
+}
+
 export const check = {
 	bool:      oneof('0', '1'),
 	port:      uint(1, 65535),
@@ -145,4 +165,8 @@ export const check = {
 	host:      host,
 	cidr:      cidr,
 	path:      path,
+	sound:     sound,
+	varname:   re(/^[A-Za-z][A-Za-z0-9_]{0,23}$/, 'must be a variable name (letters, digits, _; max. 24)'),
+	ivr_value: ivr_value,
+	dtmf_key:  re(/^[0-9*#]$/, 'must be one of 0-9, * or #'),
 };

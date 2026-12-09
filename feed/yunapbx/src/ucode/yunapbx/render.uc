@@ -11,6 +11,7 @@ import { section, file } from 'yunapbx.conf';
 import { render_pjsip } from 'yunapbx.pjsip';
 import { render_extensions } from 'yunapbx.dialplan';
 import { render_voicemail, render_msmtprc } from 'yunapbx.voicemail';
+import { render_queues, render_confbridge, render_parking, render_moh } from 'yunapbx.apps';
 
 function render_rtp(m) {
 	return file([
@@ -71,6 +72,10 @@ export const FILES = [
 	[ 'voicemail.conf',  render_voicemail,  416, 'root:asterisk' ],
 	[ 'cdr.conf',        render_cdr,        420 ],
 	[ 'cdr_custom.conf', render_cdr_custom, 420 ],
+	[ 'musiconhold.conf', render_moh,       420 ],
+	[ 'queues.conf',     render_queues,     420 ],
+	[ 'confbridge.conf', render_confbridge, 420 ],
+	[ 'res_parking.conf', render_parking,   420 ],
 	[ 'extensions.conf', render_extensions, 420 ],
 	[ 'msmtprc',         render_msmtprc,    384, 'asterisk:asterisk' ], // 0600
 ];

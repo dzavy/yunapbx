@@ -34,3 +34,65 @@ export function trunks_preferring(m, name) {
 	let first = filter(all, (t) => t['.name'] == name);
 	return [ ...first, ...filter(all, (t) => t['.name'] != name) ];
 };
+
+// Uploaded and recorded media: on the storage device when there is one,
+// else in /etc/yunapbx (kept by sysupgrade, but uses flash).
+export function media_dir(m) {
+	return m.settings.storage ?? '/etc/yunapbx';
+};
+
+export function sound_dir(m) {
+	return `${media_dir(m)}/sounds`;
+};
+
+export function moh_dir(m, cls) {
+	return `${media_dir(m)}/moh/${cls}`;
+};
+
+// What Playback()/Background() get for a sound reference: an absolute path
+// without extension for uploaded sounds, the prompt name for system:<x>.
+export function sound_path(m, ref) {
+	if (substr(ref, 0, 7) == 'system:')
+		return substr(ref, 7);
+	return `${sound_dir(m)}/${ref}`;
+};
+
+// Music on hold classes: "default" always, plus every moh section.
+export function moh_classes(m) {
+	let out = [ { '.name': 'default', random: false } ];
+	for (let c in m.moh) {
+		if (c['.name'] == 'default')
+			out[0] = c;
+		else
+			push(out, c);
+	}
+	return out;
+};
+
+// Every internal number: [ number, kind, section name ].
+export function internal_numbers(m) {
+	let out = [];
+	for (let ph in m.phone)
+		push(out, [ ph.number, 'phone', ph['.name'] ]);
+	for (let rg in m.ringgroup)
+		push(out, [ rg.number, 'ring group', rg['.name'] ]);
+	for (let c in m.conference)
+		push(out, [ c.number, 'conference', c['.name'] ]);
+	for (let ivr in m.ivr)
+		if (ivr.number != null)
+			push(out, [ ivr.number, 'IVR', ivr['.name'] ]);
+	return out;
+};
+
+// Parking slot numbers first..last as strings of the same length.
+export function parking_slots(m) {
+	let p = m.parking, out = [];
+	let w = length(p.first);
+	for (let n = int(p.first); n <= int(p.last); n++) {
+		let s = `${n}`;
+		while (length(s) < w)
+			s = '0' + s;
+		push(out, s);
+	}
+	return out;
+};

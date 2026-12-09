@@ -135,14 +135,52 @@ expect "unanswered call goes to voicemail" "$st" ANSWER
 vm=/var/spool/asterisk/voicemail/default/201/INBOX
 wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; grep -i voicemail /var/log/asterisk/messages* 2>/dev/null | tail -20)"
 
+# --- Phase 2: ring group, IVR, conference, parking, recording ---------------------
+reset
+pset alice_mode ignore
+pset cid 0601234567
+st=$(call prov 420222333600)
+expect "ring group: answered by a member" "$st" ANSWER
+expect "ring group: rang alice" "$(pget alice_cid)" 0601234567
+expect "ring group: bob answered" "$(pget bob_cid)" 0601234567
+
+reset
+pset dtmf 1
+st=$(call alice-dtmf 700 6)
+expect "IVR answered" "$st" ANSWER
+expect "IVR key 1 goes to bob" "$(pget bob_cid)" 201
+
+participants() { [ "$(pbx 'confbridge list room' | grep -c 'PJSIP/')" = "$1" ]; }
+reset
+peer "channel originate Local/800@t-alice application Wait 20" >/dev/null
+peer "channel originate Local/800@t-bob application Wait 20" >/dev/null
+if wait_for 20 participants 2; then pass "conference: two participants"; else fail "conference: two participants" "$(pbx 'confbridge list'; pbx 'confbridge list room')"; fi
+peer "channel request hangup all" >/dev/null
+wait_for 10 participants 0
+
+parked() { pbx 'parking show default' | grep -q "Space *: *$1$"; }
+reset
+peer "channel originate Local/290@t-alice application Wait 30" >/dev/null
+if wait_for 15 parked 291; then pass "parking: call parked in the first slot"; else fail "parking: call parked in the first slot" "$(pbx 'parking show default')"; fi
+st=$(call bob 291)
+expect "parking: picked up from the slot" "$st" ANSWER
+parked 291 && fail "parking: slot free again" "$(pbx 'parking show default')" || pass "parking: slot free again"
+peer "channel request hangup all" >/dev/null
+
+reset
+rm -f /etc/yunapbx/sounds/1.wav
+st=$(call_talk alice '*551' 6)
+expect "record sound by phone: answered" "$st" ANSWER
+if wait_for 10 test -s /etc/yunapbx/sounds/1.wav; then pass "record sound by phone: stored"; else fail "record sound by phone: stored" "$(ls -l /etc/yunapbx/sounds 2>&1)"; fi
+
 # --- call history -------------------------------------------------------------------
 hist=$(ucode -e "
 import { history } from 'yunapbx.cdr';
 let h = history({ direction: 'out' });
 print(h.total > 0 ? h.rows[h.total - 1].yuna_trunk : 'none', ' ', history({ direction: 'in' }).rows[0]?.yuna_did, '\n');
 " 2>&1)
-# The newest inbound call is the forwarding test, to DID ...201.
-expect "call history records trunk and DID" "$hist" "prov 420222333201"
+# The newest inbound call is the ring group test, to DID ...600.
+expect "call history records trunk and DID" "$hist" "prov 420222333600"
 
 asterisk -C /etc/peer/asterisk.conf -rx 'core stop now' >/dev/null 2>&1
 echo
