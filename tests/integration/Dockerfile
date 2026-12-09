@@ -29,6 +29,11 @@ COPY tests/integration/run-in-container.sh    /usr/local/bin/run-tests
 # dependencies; the dongle's uci-defaults puts asterisk in group dialout.
 COPY feed/yunapbx/src/libexec/sms-in          /usr/libexec/yunapbx/sms-in
 COPY feed/yunapbx/src/libexec/yunapbx-live    /usr/libexec/yunapbx/yunapbx-live
+# yunapbx-statistics (collectd runs the collector).
+COPY feed/yunapbx/src/libexec/collectd-yunapbx /usr/libexec/yunapbx/collectd-yunapbx
+COPY feed/yunapbx/files/yunapbx-statistics.uci-defaults /etc/uci-defaults/93-yunapbx-statistics
+COPY feed/yunapbx/files/statistics/acl.json   /usr/share/acl.d/yunapbx-statistics.json
+COPY feed/yunapbx/files/statistics/yunapbx.js /www/luci-static/resources/statistics/rrdtool/definitions/yunapbx.js
 RUN mkdir -p /usr/share/yunapbx/modules && \
     touch /usr/share/yunapbx/modules/recording /usr/share/yunapbx/modules/dongle && \
     . /lib/functions.sh && group_add_user dialout asterisk
@@ -40,6 +45,6 @@ COPY tests/integration/tls/                   /etc/yunapbx-test/tls/
 COPY tests/integration/e2e.sh                 /usr/local/bin/e2e
 COPY tests/integration/peer/                  /etc/peer/
 
-RUN chmod 0600 /etc/yunapbx-test/tls/*.key && chmod 0755 /usr/libexec/yunapbx/sms-in /usr/libexec/yunapbx/yunapbx-live /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
+RUN chmod 0600 /etc/yunapbx-test/tls/*.key && chmod 0755 /usr/libexec/yunapbx/sms-in /usr/libexec/yunapbx/yunapbx-live /usr/libexec/yunapbx/collectd-yunapbx /etc/uci-defaults/93-yunapbx-statistics /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
 
 CMD ["/bin/sh", "/usr/local/bin/run-tests"]

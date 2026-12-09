@@ -8,6 +8,8 @@
 // list queries of dashboard.uc then run again, at most once a second. The
 // last snapshot is served on ubus:
 //   ubus call yunapbx.live snapshot
+// The snapshot also counts finished calls (totals), sampled by
+// yunapbx-statistics for the graphs.
 // Runs as a procd instance of /etc/init.d/yunapbx; reconnects on its own
 // when Asterisk restarts.
 'use strict';
@@ -33,6 +35,9 @@ let state = {
 	retry: 1000, seq: 0,
 	model: null, model_time: 0,
 	snapshot: { connected: false, time: time() },
+	// Call counters since the daemon started (dashboard.tally).
+	totals: { inbound: 0, outbound: 0, internal: 0, answered: 0, unanswered: 0, trunk: {}, since: time() },
+	active: {},
 };
 
 // Defined last; disconnect() schedules it (ucode resolves names at compile
@@ -116,6 +121,7 @@ function finish_round() {
 	if (m) {
 		let s = dashboard.build(m, lists, time());
 		s.connected = true;
+		s.totals = dashboard.tally(state.totals, state.active, s.calls);
 		state.snapshot = s;
 	}
 	if (state.stale)

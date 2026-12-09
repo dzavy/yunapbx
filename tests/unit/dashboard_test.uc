@@ -3,11 +3,13 @@
 // integration configuration while four calls were up: carol parked, a
 // provider call waiting in ring group 600 (members ringing), alice in
 // conference 800, bob talking to the provider.
+// Also the call counters and collectd values of yunapbx-statistics.
 'use strict';
 
 import * as fs from 'fs';
 import * as ami from 'yunapbx.ami';
 import * as dashboard from 'yunapbx.dashboard';
+import * as statistics from 'yunapbx.statistics';
 import { model } from 'yunapbx.apply';
 import { ok, is, done } from 'lib';
 
@@ -78,5 +80,52 @@ is([ length(s.parked), s.parked[0].space, s.parked[0].name ], [ 1, '294', 'Carol
 
 let idle = dashboard.build(m, {}, 1000);
 is([ length(idle.calls), idle.phones.alice.state, length(idle.parked) ], [ 0, 'offline', 0 ], 'no data: nothing up, phones offline');
+
+// Dialling out before the trunk channel exists: the trunk from Dial().
+let dialling = dashboard.build(m, { channels: [ {
+	Channel: 'PJSIP/201-00000001', Uniqueid: 'u1', Linkedid: 'u1', Application: 'Dial',
+	ApplicationData: 'PJSIP/420601234567@trunk-prov,60', ChannelStateDesc: 'Up',
+	CallerIDNum: '201', Duration: '00:00:01',
+} ] }, 1000);
+is([ dialling.calls[0].state, dialling.calls[0].to.kind, dialling.calls[0].to.id, dialling.calls[0].to.number ],
+	[ 'ringing', 'trunk', 'prov', '420601234567' ], 'outbound call to a trunk while dialling');
+
+// --- call counters (yunapbx-statistics) ---
+let totals = {}, active = {};
+dashboard.tally(totals, active, s.calls);
+is([ length(keys(active)), totals ], [ 4, {} ], 'calls in progress are not counted yet');
+dashboard.tally(totals, active, filter(s.calls, (c) => c.state != 'queue'));
+is(totals, { inbound: 1, unanswered: 1, trunk: { prov: { inbound: 1, outbound: 0 } } },
+	'provider call hung up in the ring group: inbound, not answered');
+dashboard.tally(totals, active, dialling.calls);
+is([ totals.outbound, totals.internal, totals.answered, totals.unanswered, totals.trunk.prov.outbound ],
+	[ 1, 2, 1, 3, 1 ], 'bob (answered, outbound), carol and alice (internal) ended');
+let talking = filter(s.calls, (c) => c.state == 'talking')[0];
+dashboard.tally(totals, active, [ { ...dialling.calls[0], state: 'talking', to: talking.to } ]);
+dashboard.tally(totals, active, []);
+is([ totals.outbound, totals.answered, totals.trunk.prov.outbound, length(keys(active)) ],
+	[ 2, 2, 2, 0 ], 'outbound call answered later, counted once');
+
+// --- collectd values ---
+s.totals = totals;
+s.connected = true;   // set by yunapbx-live
+let lines = statistics.putval('pbx', 30, s);
+let val = {};
+for (let l in lines) {
+	let m = match(l, /^PUTVAL "pbx\/yunapbx-([^\/]+)\/([a-z]+-[^"]+)" interval=30 N:([0-9]+)$/);
+	ok(m != null, `collectd line: ${l}`);
+	if (m)
+		val[`${m[1]}/${m[2]}`] = int(m[3]);
+}
+is([ val['calls/gauge-active'], val['calls/gauge-parked'], val['calls/derive-inbound'], val['calls/derive-outbound'],
+     val['calls/derive-internal'], val['calls/derive-answered'], val['calls/derive-unanswered'] ],
+	[ 4, 1, 1, 2, 2, 2, 3 ], 'calls');
+is([ val['phones/gauge-online'], val['phones/gauge-busy'] ], [ 3, 3 ], 'phones');
+is([ val['trunk-prov/gauge-calls'], val['trunk-prov/derive-inbound'], val['trunk-prov/derive-outbound'], val['trunk-prov/gauge-registered'] ],
+	[ 2, 1, 2, 1 ], 'register-mode trunk');
+ok(val['trunk-gsm/gauge-calls'] == 0 && !('trunk-gsm/gauge-registered' in val), 'dongle trunk: no registration');
+is([ val['ringgroup-sales/gauge-waiting'], 'ringgroup-sales/derive-completed' in val ], [ 1, true ], 'ring group');
+is(val['conferences/gauge-participants'], 1, 'conferences');
+is(statistics.putval('pbx', 30, { connected: false }), [], 'nothing while yunapbx-live is not connected');
 
 done();

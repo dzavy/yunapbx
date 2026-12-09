@@ -176,6 +176,31 @@ const MODALS = [
 		pageErrors.forEach((e) => console.log(`    ${e}`));
 	}
 
+	// Statistics -> Graphs -> Telephony (yunapbx-statistics): graphs drawn
+	// from what collectd stored since start-luci started it.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/statistics/graphs`);
+		await page.waitForLoadState('networkidle');
+		const tab = await page.waitForSelector('.cbi-tabmenu a:has-text("Telephony"), [data-tab-title="Telephony"]', { timeout: 15000 }).catch(() => null);
+		let images = 0, titles = [];
+		if (tab) {
+			const pane = await page.$('[data-tab-title="Telephony"]');
+			await page.click('.cbi-tabmenu li:has-text("Telephony") a, .cbi-tabmenu a:has-text("Telephony")').catch(() => {});
+			await page.waitForTimeout(3000);
+			if (pane) {
+				images = await pane.$$eval('img', (n) => n.filter((i) => i.complete && i.naturalWidth > 0).length);
+				titles = await pane.$$eval('img', (n) => n.map((i) => i.title || i.alt || '').filter(Boolean));
+			}
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/statistics.png`, fullPage: true });
+		}
+		const pageErrors = errors.splice(0);
+		const ok = !!tab && images > 0 && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/statistics (Telephony tab ${tab ? 'shown' : 'missing'}, ${images} graphs drawn${titles.length ? ': ' + titles.join(', ') : ''})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	// Softphone set-up: account details and a QR code from qrencode.
 	{
 		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);

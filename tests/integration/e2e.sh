@@ -94,6 +94,36 @@ peer "channel request hangup all" >/dev/null
 live_expect "dashboard: call gone after hangup" "length(s.calls)" 0
 reset
 
+# --- statistics (yunapbx-statistics) ------------------------------------------------
+# What the package's uci-defaults sets up, run by collectd like
+# luci_statistics does; a value every 2 seconds instead of every 30.
+sh /etc/uci-defaults/93-yunapbx-statistics
+uci set luci_statistics.collectd.Interval=2
+uci set luci_statistics.collectd.Hostname=pbx
+uci commit luci_statistics
+mkdir -p /var/run/collectd
+/usr/libexec/stat-genconfig > /tmp/collectd.conf
+grep -q 'Exec "nobody:nogroup" "/usr/libexec/yunapbx/collectd-yunapbx"' /tmp/collectd.conf \
+	&& pass "statistics: collectd runs the collector as nobody" || fail "statistics: collectd runs the collector as nobody" "$(cat /tmp/collectd.conf)"
+collectd -C /tmp/collectd.conf -f > /tmp/collectd.log 2>&1 &
+# rrd NAME: the last value collectd stored for yunapbx-NAME.
+# rrdtool 1.0 has no lastupdate: a counter's last raw value is in info, a
+# gauge's in the newest stored average.
+rrd() {
+	f=/tmp/rrd/pbx/yunapbx-$1.rrd
+	case "$1" in
+	*/derive-*) rrdtool info "$f" 2>/dev/null | sed -n 's/^ds\[value\]\.last_ds = "\([0-9]*\)"$/\1/p' ;;
+	*) rrdtool fetch "$f" AVERAGE -s -10 2>/dev/null | awk '/^[0-9]+: +[0-9]/ { v = $2 } END { if (v != "") printf "%d\n", v + 0.5 }' ;;
+	esac
+}
+rrd_is() { [ "$(rrd "$1")" = "$2" ]; }
+rrd_expect() {
+	if wait_for 15 rrd_is "$2" "$3"; then pass "$1"; else fail "$1 (got '$(rrd "$2")', expected '$3')" "$(tail -5 /tmp/collectd.log; find /tmp/rrd)"; fi
+}
+rrd_expect "statistics: registered phones (alice, bob, carol)" phones/gauge-online 3
+rrd_expect "statistics: trunk registered" trunk-prov/gauge-registered 1
+rrd_expect "statistics: no calls yet" calls/gauge-active 0
+
 # --- internal call ------------------------------------------------------------------
 reset
 st=$(call alice 202)
@@ -234,6 +264,8 @@ peer "channel originate Local/800@t-alice application Wait 20" >/dev/null
 peer "channel originate Local/800@t-bob application Wait 20" >/dev/null
 if wait_for 20 participants 2; then pass "conference: two participants"; else fail "conference: two participants" "$(pbx 'confbridge list'; pbx 'confbridge list room')"; fi
 live_expect "dashboard: conference with two participants" "s.conferences.room.members + ' ' + length(filter(s.calls, (c) => c.state == 'conference' && c.to.id == 'room'))" "2 2"
+rrd_expect "statistics: conference participants" conferences/gauge-participants 2
+rrd_expect "statistics: calls in progress" calls/gauge-active 2
 
 peer "channel request hangup all" >/dev/null
 wait_for 10 participants 0
@@ -343,6 +375,17 @@ let r = send(gen.model(), null, 'sms', 'gsm', '+420777000222', 'Hi \"you\" there
 print(r.error ?? 'queued', '\n');
 " 2>&1)
 expect "sending SMS reaches chan_dongle" "$sent" "[gsm] Device disconnected"
+
+# --- statistics: counted calls ------------------------------------------------------
+live_expect "statistics: no calls left" "length(s.calls)" 0
+counted() { [ "$(rrd "$1")" -gt 0 ] 2>/dev/null; }
+for v in calls/derive-inbound calls/derive-outbound calls/derive-internal calls/derive-answered calls/derive-unanswered \
+	trunk-prov/derive-inbound trunk-prov/derive-outbound ringgroup-sales/derive-completed; do
+	if wait_for 5 counted "$v"; then pass "statistics: $v counted"; else fail "statistics: $v counted (got '$(rrd "$v")')" "$(live 's.totals'; tail -5 /tmp/collectd.log)"; fi
+done
+total=$(live 's.totals.inbound + s.totals.outbound + s.totals.internal')
+answered=$(live 's.totals.answered + s.totals.unanswered')
+expect "statistics: every counted call answered or not" "$answered" "$total"
 
 # --- call history -------------------------------------------------------------------
 hist=$(ucode -e "

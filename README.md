@@ -69,7 +69,10 @@ Optional extras, each a separate package:
 - `apk add yunapbx-recording`: record calls of selected phones to the storage
   device;
 - `apk add yunapbx-dongle`: GSM USB modems (chan_dongle) as trunks, with SMS
-  and USSD.
+  and USSD;
+- `apk add yunapbx-statistics`: graphs of calls, phones, trunks, ring groups
+  and conferences over time, under Statistics → Graphs → Telephony
+  (luci-app-statistics).
 
 Later releases arrive with `apk upgrade`. The feed page lists the exact
 commands and package versions.

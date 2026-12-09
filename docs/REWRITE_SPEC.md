@@ -52,6 +52,7 @@ The backend is usable without LuCI: edit `/etc/config/yunapbx` with `uci` and ru
 Optional modules are separate packages, so the base stays small:
 
 - `yunapbx-dongle`: chan_dongle support and SMS.
+- `yunapbx-statistics`: graphs over time in luci-app-statistics (§4.5).
 - `yunapbx-recording`: call recording with MixMonitor, per phone (`record`: in, out or both). Recordings are WAV files in `<storage>/recordings/YYYY/MM/DD/`, never in RAM or flash; a nightly cron job deletes them after `recording.keep_days` (default 90). They are played from the call history.
 
 Each optional package installs a marker file in `/usr/share/yunapbx/modules/`; the generator renders a module's configuration only when its marker is present, and validation warns about settings for a module that is not installed.
@@ -596,6 +597,36 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
   - conferences with participants;
   - parked calls with space and time left.
 - **LuCI:** Status → Telephony polls the snapshot every 2 s, and durations count up in the browser in between. A card on Status → Overview shows the totals; it is hidden without permission.
+- **Call counters:** the snapshot also has `totals`, the calls that have ended since the service started. Each call is counted once, when it ends, with what was known about it at any point:
+  - direction: inbound (from a trunk), outbound (to a trunk) or internal;
+  - its trunk;
+  - answered (talked to a person) or not.
+
+  Calls shorter than one round of queries (about a second) are not counted.
+
+### 4.5 Statistics (`yunapbx-statistics`)
+
+Historical graphs reuse luci-app-statistics (collectd + RRD) instead of a second store.
+
+- **Collection:**
+  - collectd's exec plugin runs `/usr/libexec/yunapbx/collectd-yunapbx` as `nobody`. An ubus ACL in `/usr/share/acl.d` lets it call `yunapbx.live snapshot` and nothing else.
+  - The package's uci-defaults adds the `luci_statistics.yunapbx` exec input and enables the exec plugin; removing the package deletes it again.
+  - The collector samples the snapshot once per collectd interval (30 s by default) and prints `PUTVAL` lines (`statistics.uc`). It prints nothing while `yunapbx-live` has no AMI connection, so the graphs show a gap rather than zeros.
+- **Values** (collectd plugin `yunapbx`; the plugin instance groups them):
+
+  | Instance | Gauges | Counters (drawn per hour) |
+  |---|---|---|
+  | `calls` | active, parked | inbound, outbound, internal, answered, unanswered |
+  | `phones` | online, busy | |
+  | `trunk-<name>` | calls; registered (register mode only) | inbound, outbound |
+  | `ringgroup-<name>` | waiting, holdtime | completed, abandoned (Asterisk's queue counters) |
+  | `conferences` | participants | |
+
+- **Graphs:** Statistics → Graphs → Telephony. The definition is `statistics/rrdtool/definitions/yunapbx.js`.
+- **Why not res_statsd:** the agreed design was dialplan `StatsD()` → collectd statsd, which was rejected after checking OpenWrt 25.12:
+  - luci-app-statistics has no statsd plugin and no `Include` of extra collectd configuration;
+  - statsd values would all land under plugin `statsd`, with no LuCI graphs for them;
+  - the real-time state already exists in `yunapbx-live`.
 
 ---
 
@@ -768,6 +799,8 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 - `yunapbx-dongle` (incl. SMS);
 - `yunapbx-recording`;
 - softphone QR.
+
+**Follow-ups:** Asterisk logs to syslog; SIP over TLS with an existing certificate; `yunapbx-live` with Status → Telephony; `yunapbx-statistics`.
 
 **Phase 1 is done when:**
 - on a fresh OpenWrt image with USB storage, everything is configured only through LuCI;

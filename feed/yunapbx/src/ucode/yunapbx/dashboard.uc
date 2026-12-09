@@ -153,6 +153,13 @@ function build_calls(idx, channels) {
 			state = 'dialing';
 		if (!to && length(others))
 			to = party_of(idx, others[0].Channel);
+		// Dialling out before the trunk channel exists.
+		if (!to) {
+			let data = (origin.Application == 'Dial') ? (origin.ApplicationData ?? '') : '';
+			let t = match(data, /^PJSIP\/[^@&,]+@trunk-([^&,]+)/) ?? match(data, /^Dongle\/([^\/&,]+)/);
+			if (t && idx.trunk[t[1]])
+				to = { kind: 'trunk', id: t[1], label: idx.trunk[t[1]].name };
+		}
 
 		// The number called: what the target is known as, else the
 		// caller's connected line, else the extension it is in.
@@ -179,6 +186,48 @@ function build_calls(idx, channels) {
 	}
 	return sort(calls, (a, b) => b.duration - a.duration);
 }
+
+// Call counters for the statistics (yunapbx-statistics). A call is counted
+// when it ends, with what was known of it at any time: its direction
+// (inbound when it came from a trunk, outbound when it went to one), the
+// trunk and whether someone answered it (talked to a person: not
+// voicemail or an announcement). totals: { inbound, outbound, internal,
+// answered, unanswered, trunk: { <name>: { inbound, outbound } } };
+// active: { <call id>: what is known so far }, kept between rounds. Calls
+// shorter than a round of queries (about a second) are not seen.
+export function tally(totals, active, calls) {
+	let seen = {};
+	for (let c in calls) {
+		seen[c.id] = true;
+		let a = active[c.id] ??= { direction: 'internal', trunk: null, answered: false };
+		if (c.from.kind == 'trunk') {
+			a.direction = 'inbound';
+			a.trunk = c.from.id;
+		}
+		else if (c.to.kind == 'trunk' && a.direction == 'internal') {
+			a.direction = 'outbound';
+			a.trunk = c.to.id;
+		}
+		if (c.state == 'talking')
+			a.answered = true;
+	}
+	for (let id, a in active) {
+		if (seen[id])
+			continue;
+		delete active[id];
+		totals[a.direction] = (totals[a.direction] ?? 0) + 1;
+		if (a.answered)
+			totals.answered = (totals.answered ?? 0) + 1;
+		else
+			totals.unanswered = (totals.unanswered ?? 0) + 1;
+		if (a.trunk) {
+			totals.trunk ??= {};
+			let t = totals.trunk[a.trunk] ??= { inbound: 0, outbound: 0 };
+			t[a.direction]++;
+		}
+	}
+	return totals;
+};
 
 // m: validated model; lists: { <QUERIES key>: [ events ] }.
 export function build(m, lists, now) {

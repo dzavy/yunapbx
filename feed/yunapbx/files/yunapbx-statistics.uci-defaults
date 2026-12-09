@@ -1,0 +1,18 @@
+#!/bin/sh
+# yunapbx-statistics: collectd (luci-app-statistics) runs collectd-yunapbx
+# through its exec plugin, as nobody.
+
+if ! uci -q get luci_statistics.yunapbx >/dev/null; then
+	uci -q batch <<UCI
+set luci_statistics.yunapbx=collectd_exec_input
+set luci_statistics.yunapbx.cmdline=/usr/libexec/yunapbx/collectd-yunapbx
+set luci_statistics.yunapbx.cmduser=nobody
+set luci_statistics.yunapbx.cmdgroup=nogroup
+set luci_statistics.collectd_exec=statistics
+set luci_statistics.collectd_exec.enable=1
+commit luci_statistics
+UCI
+fi
+
+/etc/init.d/luci_statistics enabled 2>/dev/null && /etc/init.d/luci_statistics restart >/dev/null 2>&1
+exit 0

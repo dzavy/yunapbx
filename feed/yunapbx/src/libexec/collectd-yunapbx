@@ -1,0 +1,34 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// collectd-yunapbx: PBX values for luci-app-statistics (yunapbx-statistics).
+// collectd's exec plugin runs it (as nobody: the ubus ACL in
+// /usr/share/acl.d/yunapbx-statistics.json lets it read the snapshot) and
+// reads PUTVAL lines from it, one batch per collectd interval. See
+// statistics.uc.
+'use strict';
+
+import { stdout } from 'fs';
+import * as ubus from 'ubus';
+import { putval } from 'yunapbx.statistics';
+
+const HOST = getenv('COLLECTD_HOSTNAME') || 'localhost';
+const INTERVAL = int(getenv('COLLECTD_INTERVAL') ?? 30) || 30;
+
+let conn = null;
+
+while (true) {
+	conn ??= ubus.connect();
+	let snap = conn?.call('yunapbx.live', 'snapshot');
+	if (snap == null && conn && ubus.error() != null) {
+		// yunapbx-live not running (or ubusd restarted): retry next time.
+		conn.disconnect();
+		conn = null;
+	}
+	for (let line in putval(HOST, INTERVAL, snap))
+		print(line, '\n');
+	// collectd closed the pipe (stopped): exit.
+	if (stdout.flush() == null)
+		exit(0);
+	sleep(INTERVAL * 1000);
+}
