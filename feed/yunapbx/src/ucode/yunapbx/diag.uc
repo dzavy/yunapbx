@@ -58,7 +58,7 @@ export function log_tail(opts, log, lines) {
 		lines = 200;
 	if (log == 'sip') {
 		let text = tail(`${o.logdir}/${SIP_LOG}`, lines);
-		return { log: 'sip', text: text ?? '', enabled: sip_debug_state(o).enabled };
+		return { log: 'sip', text: text ?? '', ...sip_debug_state(o) };
 	}
 	let text = tail(`${o.logdir}/messages.log`, lines);
 	if (text == null)

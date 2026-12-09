@@ -37,7 +37,7 @@ define Package/yunapbx
 	+asterisk-app-read \
 	+asterisk-app-record \
 	+asterisk-res-clioriginate \
-	+sox \
+	+sox_ng \
 	+asterisk-func-db \
 	+asterisk-func-cut \
 	+asterisk-func-dialplan \

@@ -29,7 +29,14 @@ if [ -f /etc/config/asterisk ] && [ "$(uci -q get asterisk.general.enabled)" != 
 	uci -q commit asterisk
 fi
 
-# 3. Generate now, so the files exist before Asterisk starts.
+# 3. Sections added in later versions, for configurations from before.
+if ! uci -q get yunapbx.parking >/dev/null; then
+	uci -q set yunapbx.parking=parking
+	uci -q set yunapbx.parking.enabled=0
+	uci -q commit yunapbx
+fi
+
+# 4. Generate now, so the files exist before Asterisk starts.
 /etc/init.d/yunapbx enable
 /usr/sbin/yunapbx-gen apply >/dev/null 2>&1
 

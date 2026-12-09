@@ -39,6 +39,17 @@ var callCallHistory = rpc.declare({
 	params: [ 'limit', 'offset', 'search', 'direction' ]
 });
 
+var callSounds = rpc.declare({
+	object: 'yunapbx',
+	method: 'sounds'
+});
+
+var callSystemSounds = rpc.declare({
+	object: 'yunapbx',
+	method: 'system_sounds',
+	expect: { sounds: [] }
+});
+
 // Client-side checks mirror yunapbx/checks.uc, which stays authoritative.
 function re(regex, msg) {
 	return function(section_id, value) {
@@ -64,6 +75,9 @@ var validators = {
 	username: re(/^[A-Za-z0-9._@+-]{1,64}$/, _('Letters, digits and . _ @ + - only')),
 	email: re(/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}$/, _('Expecting an e-mail address')),
 	sectionName: re(/^[a-z0-9_]{1,24}$/, _('Lower-case letters, digits and _ only (max. 24)')),
+	sound: re(/^([a-z0-9_-]{1,32}|system:[a-z0-9_-]{1,32}(\/[a-z0-9_-]{1,32})?)$/, _('A sound name (a-z, 0-9, _ -) or system:<prompt>')),
+	varname: re(/^[A-Za-z][A-Za-z0-9_]{0,23}$/, _('Letters, digits and _, starting with a letter (max. 24)')),
+	ivrValue: re(/^(\$\{[A-Za-z][A-Za-z0-9_]{0,23}\}|[A-Za-z0-9 _.+*#-]{1,64})$/, _('${NAME} or up to 64 letters, digits, spaces or _ . + * # -')),
 	interval: re(/^((\*|[a-z]{3}(-[a-z]{3})?)( [0-9]{2}:[0-9]{2}-[0-9]{2}:[0-9]{2})?|([0-9]{4}-)?[0-9]{2}-[0-9]{2}(\.\.([0-9]{4}-)?[0-9]{2}-[0-9]{2})?)$/,
 		_('e.g. "mon-fri 09:00-17:00", "sat", "12-25" or "2026-12-24..2027-01-02"'))
 };
@@ -103,6 +117,15 @@ function destOption(s, tab, name, title, description) {
 		o.value('voicemail:' + ph['.name'], _('Voicemail: %s').format(sectionLabel(ph, 'number')));
 		o.value('voicemail:' + ph['.name'] + ':busy', _('Voicemail (busy greeting): %s').format(sectionLabel(ph, 'number')));
 	});
+	uci.sections('yunapbx', 'ringgroup', function(x) {
+		o.value('ringgroup:' + x['.name'], _('Ring group: %s').format(sectionLabel(x, 'number')));
+	});
+	uci.sections('yunapbx', 'ivr', function(x) {
+		o.value('ivr:' + x['.name'], _('IVR: %s').format(x.name || x['.name']));
+	});
+	uci.sections('yunapbx', 'conference', function(x) {
+		o.value('conference:' + x['.name'], _('Conference: %s').format(sectionLabel(x, 'number')));
+	});
 	uci.sections('yunapbx', 'timeswitch', function(ts) {
 		o.value('timeswitch:' + ts['.name'], _('Time switch: %s').format(ts.name || ts['.name']));
 	});
@@ -110,9 +133,25 @@ function destOption(s, tab, name, title, description) {
 	o.value('hangup:congestion', _('Hang up: congestion'));
 	o.value('hangup:hangup', _('Hang up'));
 
-	o.validate = re(/^(phone|voicemail|timeswitch|hangup|external):[A-Za-z0-9_*#+]+(:busy|:unavail)?$/,
+	o.validate = re(/^(phone|voicemail|timeswitch|ringgroup|ivr|conference|hangup|external):[A-Za-z0-9_*#+]+(:busy|:unavail)?$/,
 		_('Choose a destination or enter external:<number>'));
 	return showLabels(o);
+}
+
+// Sound picker (spec 4.2): uploaded sounds first, then Asterisk's own
+// prompts as system:<name>. sounds: result of callSounds(); prompts: of
+// callSystemSounds().
+function soundOption(s, tab, name, title, sounds, prompts, description) {
+	var o = addOption(s, tab, form.Value, name, title,
+		description || _('Upload sounds on the <a href="%s">Sounds</a> page.').format(L.url('admin/services/yunapbx/sounds')));
+	((sounds && sounds.sounds) || []).forEach(function(x) {
+		o.value(x.name, x.missing ? _('%s (not uploaded yet)').format(x.name) : x.name);
+	});
+	(prompts || []).forEach(function(p) {
+		o.value('system:' + p, _('Asterisk: %s').format(p));
+	});
+	o.validate = validators.sound;
+	return o;
 }
 
 // Multi-value option listing the named sections of a type.
@@ -136,6 +175,9 @@ return baseclass.extend({
 	callGenSecret: callGenSecret,
 	callClearFeature: callClearFeature,
 	callCallHistory: callCallHistory,
+	callSounds: callSounds,
+	callSystemSounds: callSystemSounds,
+	soundOption: soundOption,
 	validators: validators,
 	destOption: destOption,
 	showLabels: showLabels,

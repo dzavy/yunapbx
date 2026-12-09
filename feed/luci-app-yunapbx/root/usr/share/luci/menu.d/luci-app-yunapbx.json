@@ -107,5 +107,57 @@
 			"type": "view",
 			"path": "yunapbx/history"
 		}
+	},
+	"admin/services/yunapbx/groups": {
+		"title": "Groups & conferences",
+		"order": 35,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/groups"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/ivr": {
+		"title": "IVR menus",
+		"order": 55,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/ivr"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/sounds": {
+		"title": "Sounds",
+		"order": 65,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/sounds"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
+	},
+	"admin/services/yunapbx/diagnostics": {
+		"title": "Diagnostics",
+		"order": 95,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/diagnostics"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			]
+		}
 	}
 }

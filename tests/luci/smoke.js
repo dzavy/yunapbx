@@ -5,7 +5,15 @@ const { chromium } = require('playwright');
 
 const base = process.argv[2] || 'http://127.0.0.1:8080';
 const outDir = process.argv[3] || null;
-const PAGES = [ 'overview', 'phones', 'trunks', 'outgoing', 'incoming', 'timeframes', 'history', 'settings' ];
+const PAGES = [ 'overview', 'phones', 'trunks', 'groups', 'outgoing', 'incoming', 'ivr', 'ivr?menu=main',
+	'timeframes', 'sounds', 'history', 'settings', 'diagnostics' ];
+// Editor modals: [ name, page, row selector ].
+const MODALS = [
+	[ 'phone-editor', 'phones', '.cbi-section-table-row .cbi-button-edit' ],
+	[ 'ringgroup-editor', 'groups', '#cbi-yunapbx-ringgroup .cbi-section-table-row .cbi-button-edit' ],
+	[ 'conference-editor', 'groups', '#cbi-yunapbx-conference .cbi-section-table-row .cbi-button-edit' ],
+	[ 'ivr-step-editor', 'ivr?menu=main', '#cbi-yunapbx-ivr_action .cbi-section-table-row .cbi-button-edit' ],
+];
 
 (async () => {
 	const browser = await chromium.launch();
@@ -36,14 +44,20 @@ const PAGES = [ 'overview', 'phones', 'trunks', 'outgoing', 'incoming', 'timefra
 		for (const e of [ ...alerts, ...pageErrors ])
 			console.log(`    ${e}`);
 		if (outDir)
-			await page.screenshot({ path: `${outDir}/${p}.png`, fullPage: true });
+			await page.screenshot({ path: `${outDir}/${p.replace(/[?=]/g, '_')}.png`, fullPage: true });
 	}
 
-	// Open the phone editor modal and the destination picker.
-	await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);
-	await page.waitForLoadState('networkidle');
-	const edit = await page.$('.cbi-section-table-row .cbi-button-edit');
-	if (edit) {
+	for (const [ name, p, selector ] of MODALS) {
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/${p}`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		const edit = await page.$(selector);
+		if (!edit) {
+			failed++;
+			console.log(`FAIL luci/${name} (no edit button)`);
+			continue;
+		}
 		await edit.click();
 		await page.waitForSelector('.modal', { timeout: 5000 }).catch(() => {});
 		await page.waitForTimeout(1000);
@@ -51,17 +65,13 @@ const PAGES = [ 'overview', 'phones', 'trunks', 'outgoing', 'incoming', 'timefra
 		const pageErrors = errors.splice(0);
 		const ok = modal && !pageErrors.length;
 		if (!ok) failed++;
-		console.log(`${ok ? 'PASS' : 'FAIL'} luci/phone-editor`);
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/${name}`);
 		pageErrors.forEach((e) => console.log(`    ${e}`));
 		if (outDir && modal)
-			await page.screenshot({ path: `${outDir}/phone-editor.png` });
-	}
-	else {
-		failed++;
-		console.log('FAIL luci/phone-editor (no edit button)');
+			await page.screenshot({ path: `${outDir}/${name}.png` });
 	}
 
 	await browser.close();
-	console.log(`\n${PAGES.length + 1 - failed} passed, ${failed} failed`);
+	console.log(`\n${PAGES.length + MODALS.length - failed} passed, ${failed} failed`);
 	process.exit(failed ? 1 : 0);
 })();

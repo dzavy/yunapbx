@@ -29,9 +29,11 @@ const DEFAULTS = {
 	savedir:     '/var/run/yunapbx/no-uci-delta',
 	root:        '',
 	upload:      UPLOAD,
-	sox:         'sox',
+	// OpenWrt 25.12 packages sox as sox_ng, with the binary renamed.
+	sox:         null,
 	asterisk:    '/usr/sbin/asterisk',
 	prompts:     '/usr/share/asterisk/sounds',
+	live:        '/var/etc/yunapbx',
 	owner:       'asterisk:asterisk',
 };
 
@@ -40,6 +42,8 @@ function options(opts) {
 	for (let k, v in (opts ?? {}))
 		if (v != null)
 			o[k] = v;
+	if (o.sox == null)
+		o.sox = fs.access('/usr/bin/sox_ng', 'x') ? '/usr/bin/sox_ng' : 'sox';
 	return o;
 }
 
@@ -141,9 +145,13 @@ function ensure_dir(o, dir) {
 	}
 }
 
+// Asterisk drops a class whose directory has no files, and "moh reload"
+// skips an unchanged musiconhold.conf: touch it so the class comes back.
 function moh_reload(o) {
-	if (fs.access(o.asterisk, 'x'))
-		run(`${o.asterisk} -rx 'moh reload' >/dev/null`);
+	if (!fs.access(o.asterisk, 'x'))
+		return;
+	run(`touch -c ${shell_quote(o.live + '/musiconhold.conf')}`);
+	run(`${shell_quote(o.asterisk)} -rx 'moh reload' >/dev/null`);
 }
 
 // --- sounds ------------------------------------------------------------------

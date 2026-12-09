@@ -242,6 +242,10 @@ return view.extend({
 		o.modalonly = true;
 		o.default = '1';
 
+		o = s.taboption('features', form.Flag, 'allow_record', _('May record sounds'),
+			_('Dial <code>*55</code> and a number to record a sound for IVR menus, e.g. <code>*551</code>.'));
+		o.modalonly = true;
+
 		return m.render().then(L.bind(function(node) {
 			poll.add(L.bind(this.refresh, this), 10);
 			return E('div', {}, [ common.renderApplyBanner(report), node ]);
