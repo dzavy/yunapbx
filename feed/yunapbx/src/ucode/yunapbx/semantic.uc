@@ -186,9 +186,24 @@ function check_ivrs(model, err) {
 	}
 }
 
-function check_trunks(model, err) {
+function check_trunks(model, err, warn) {
+	let imeis = {};
 	for (let t in model.trunk) {
 		let n = t['.name'];
+		if (t.mode == 'dongle') {
+			if (t.imei == null)
+				err(n, 'imei', 'is required for a GSM dongle');
+			else if (imeis[t.imei])
+				err(n, 'imei', `is already used by trunk "${imeis[t.imei]}"`);
+			else
+				imeis[t.imei] = n;
+			if (!model.modules?.dongle && t.enabled) {
+				warn(n, 'mode', 'the yunapbx-dongle package is not installed; trunk disabled');
+				t.enabled = false;
+			}
+		}
+		else if (t.host == null)
+			err(n, 'host', 'is required');
 		if (t.mode == 'register') {
 			if (t.username == null)
 				err(n, 'username', 'is required in register mode');
@@ -362,7 +377,7 @@ export function semantic_checks(model, err, warn) {
 	check_numbers(model, err);
 	check_ringgroups(model, err, warn);
 	check_ivrs(model, err);
-	check_trunks(model, err);
+	check_trunks(model, err, warn);
 	check_routes(model, err);
 	check_inbound(model, err);
 	check_dests(model, err);

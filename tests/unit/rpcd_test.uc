@@ -15,7 +15,7 @@ let plugin = loadfile(`${getenv('YUNAPBX_ROOT')}/feed/yunapbx/src/rpcd/yunapbx.u
 let m = plugin?.yunapbx;
 ok(type(m) == 'object', 'plugin returns the yunapbx ubus object');
 
-for (let name in [ 'status', 'last_apply', 'generated_files', 'generated_file', 'revert', 'gen_secret', 'live_status', 'clear_feature', 'call_history', 'sounds', 'system_sounds', 'sound_import', 'sound_delete', 'moh_list', 'moh_import', 'moh_delete', 'log_tail', 'test_call', 'sip_debug', 'test_email', 'media_fetch', 'phone_credentials' ])
+for (let name in [ 'status', 'last_apply', 'generated_files', 'generated_file', 'revert', 'gen_secret', 'live_status', 'clear_feature', 'call_history', 'sounds', 'system_sounds', 'sound_import', 'sound_delete', 'moh_list', 'moh_import', 'moh_delete', 'log_tail', 'test_call', 'sip_debug', 'test_email', 'media_fetch', 'phone_credentials', 'sms_list', 'sms_send' ])
 	ok(type(m?.[name]?.call) == 'function', `method ${name} is callable`);
 
 let pin = m.gen_secret.call({ args: { kind: 'pin' } }).value;

@@ -21,6 +21,7 @@ config phone 'alice'
 	option allow_record '1'
 	option record 'out'
 	list route 'national'
+	list route 'mobile'
 
 config phone 'bob'
 	option number '202'
@@ -41,6 +42,23 @@ config trunk 'prov'
 	option cid_method 'pai'
 	option qualify '0'
 	option inbound_dest 'phone:bob'
+
+# GSM modem (yunapbx-dongle). There is none in the container: calls fall
+# through to the next trunk, SMS are injected through the dialplan.
+config trunk 'gsm'
+	option name 'GSM'
+	option mode 'dongle'
+	option imei '358123456789012'
+	option inbound 'dest'
+	option inbound_dest 'phone:bob'
+
+config route 'mobile'
+	option name 'Mobile'
+	option prefix '7'
+	option min_len '8'
+	option max_len '8'
+	list trunk 'gsm'
+	list trunk 'prov'
 
 config emergency
 	option number '112'

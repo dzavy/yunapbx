@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://127.0.0.1:8080';
 const outDir = process.argv[3] || null;
 const PAGES = [ 'overview', 'phones', 'trunks', 'groups', 'outgoing', 'incoming', 'ivr', 'ivr?menu=main',
-	'timeframes', 'sounds', 'history', 'settings', 'diagnostics' ];
+	'timeframes', 'sounds', 'history', 'settings', 'diagnostics', 'sms' ];
 // Editor modals: [ name, page, row selector ].
 const MODALS = [
 	[ 'phone-editor', 'phones', '.cbi-section-table-row .cbi-button-edit' ],
@@ -71,6 +71,38 @@ const MODALS = [
 			await page.screenshot({ path: `${outDir}/${name}.png` });
 	}
 
+	// GSM modem trunk: modem fields instead of the SIP ones; received SMS listed.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/trunks`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		let ok = false, detail = 'no edit button for the gsm trunk';
+		const edit = await page.$('tr[data-sid="gsm"] .cbi-button-edit');
+		if (edit) {
+			await edit.click();
+			await page.waitForSelector('.modal', { timeout: 5000 }).catch(() => {});
+			await page.waitForTimeout(1000);
+			const imei = await page.$('.modal #widget\\.cbid\\.yunapbx\\.gsm\\.imei');
+			const host = await page.isVisible('.modal #widget\\.cbid\\.yunapbx\\.gsm\\.host');
+			ok = !!imei && !host;
+			detail = `IMEI ${imei ? 'shown' : 'missing'}, server ${host ? 'shown' : 'hidden'}`;
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/dongle-editor.png` });
+		}
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/sms`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		const listed = await page.$('#yunapbx-sms-table td:text-is("Hello from GSM")');
+		ok = ok && !!listed;
+		detail += `, SMS ${listed ? 'listed' : 'not listed'}`;
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/dongle (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	// Softphone set-up: account details and a QR code from qrencode.
 	{
 		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);
@@ -119,6 +151,6 @@ const MODALS = [
 	}
 
 	await browser.close();
-	console.log(`\n${PAGES.length + MODALS.length + 2 - failed} passed, ${failed} failed`);
+	console.log(`\n${PAGES.length + MODALS.length + 3 - failed} passed, ${failed} failed`);
 	process.exit(failed ? 1 : 0);
 })();

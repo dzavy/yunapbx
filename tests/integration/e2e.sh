@@ -194,6 +194,47 @@ print(r?.dst, ' ', length(keys(media.existing_recordings(null, [ r?.yuna_rec ]))
 " 2>&1)
 expect "recording linked from call history and playable" "$rec" "202 1 /tmp/yunapbx-download/recording.wav"
 
+# --- GSM dongle (yunapbx-dongle) ------------------------------------------------------
+# chan_dongle runs without a modem; the device shows as not connected.
+expect "chan_dongle loaded" "$(pbx 'module show like chan_dongle' | grep -c 'chan_dongle.so')" 1
+dlive=$(ucode -e "
+import * as gen from 'yunapbx.apply';
+import * as live from 'yunapbx.live';
+let t = live.status('/usr/sbin/asterisk', gen.model()).trunks.gsm;
+print(t.mode, ' ', t.device?.state, '\n');
+" 2>&1)
+expect "dongle state in live status" "$dlive" "dongle Not connec"
+
+reset
+st=$(call alice 777000111)
+expect "route falls through from the missing modem to the next trunk" "$st/$(pget prov_exten)" "ANSWER/777000111"
+
+# chan_dongle hands a received SMS to sms@tr-gsm-in with SMS_BASE64 set; do
+# the same through a test context, as the asterisk user Asterisk runs as.
+smstext='Ahoj, "světe" $(reboot); ok'
+b64=$(ucode -e 'print(b64enc(ARGV[0]))' -- "$smstext")
+pbx "dialplan add extension sms,1,Set(CALLERID(num)=+420777000333) into yuna-test" >/dev/null
+pbx "dialplan add extension sms,2,Set(SMS_BASE64=$b64) into yuna-test" >/dev/null
+pbx "dialplan add extension sms,3,Goto(tr-gsm-in,sms,1) into yuna-test" >/dev/null
+pbx "channel originate Local/sms@yuna-test application Wait 1" >/dev/null
+smslog=/mnt/pbx/sms/sms.log
+wait_for 10 test -s $smslog
+got=$(ucode -e "
+import { log_read } from 'yunapbx.dongle';
+let r = log_read('$smslog', 1)[0];
+print(r?.trunk, '|', r?.dir, '|', r?.number, '|', r?.text);
+" 2>&1)
+expect "received SMS logged" "$got" "gsm|in|+420777000333|$smstext" "$(tail -5 /var/log/asterisk/messages* 2>/dev/null)"
+expect "SMS log private, owned by asterisk" "$(ls -l $smslog | awk '{print $1, $3}')" "-rw-r----- asterisk"
+
+sent=$(ucode -e "
+import * as gen from 'yunapbx.apply';
+import { send } from 'yunapbx.dongle';
+let r = send(gen.model(), null, 'sms', 'gsm', '+420777000222', 'Hi \"you\" there');
+print(r.error ?? 'queued', '\n');
+" 2>&1)
+expect "sending SMS reaches chan_dongle" "$sent" "[gsm] Device disconnected"
+
 # --- call history -------------------------------------------------------------------
 hist=$(ucode -e "
 import { history } from 'yunapbx.cdr';

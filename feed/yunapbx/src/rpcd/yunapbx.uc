@@ -15,6 +15,7 @@ import { history } from 'yunapbx.cdr';
 import * as media from 'yunapbx.media';
 import * as diag from 'yunapbx.diag';
 import { credentials } from 'yunapbx.softphone';
+import * as dongle from 'yunapbx.dongle';
 import { run, shell_quote, is_dir } from 'yunapbx.util';
 
 const ALNUM = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -231,6 +232,32 @@ const methods = {
 		call: function(req) {
 			let a = req.args ?? {};
 			return credentials(gen.model(), a.name, a.host, a.format);
+		}
+	},
+
+	// --- GSM dongles (yunapbx-dongle) -----------------------------------------
+	// Received and sent SMS / USSD, newest first.
+	sms_list: {
+		args: { trunk: 'trunk', limit: 200 },
+		call: function(req) {
+			let m = gen.model();
+			if (!m)
+				return { error: 'The configuration is invalid; apply it first' };
+			let a = req.args ?? {};
+			let limit = (type(a.limit) == 'int' && a.limit > 0 && a.limit <= 1000) ? a.limit : 200;
+			return { messages: dongle.log_read(`${dongle.sms_dir(m)}/sms.log`, limit, a.trunk) };
+		}
+	},
+
+	// kind "sms": number + text; kind "ussd": text is the code.
+	sms_send: {
+		args: { trunk: 'trunk', kind: 'kind', number: 'number', text: 'text' },
+		call: function(req) {
+			let m = gen.model();
+			if (!m)
+				return { error: 'The configuration is invalid; apply it first' };
+			let a = req.args ?? {};
+			return dongle.send(m, { bin: gen.DEFAULTS.asterisk }, a.kind, a.trunk, a.number, a.text);
 		}
 	},
 

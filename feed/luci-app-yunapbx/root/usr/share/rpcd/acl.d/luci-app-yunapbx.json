@@ -35,7 +35,8 @@
 					"sounds",
 					"system_sounds",
 					"moh_list",
-					"log_tail"
+					"log_tail",
+					"sms_list"
 				]
 			},
 			"uci": [
@@ -61,7 +62,8 @@
 					"sip_debug",
 					"test_email",
 					"media_fetch",
-					"phone_credentials"
+					"phone_credentials",
+					"sms_send"
 				]
 			},
 			"uci": [

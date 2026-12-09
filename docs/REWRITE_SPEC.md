@@ -267,7 +267,28 @@ config trunk 'provider1'
     option inbound_dest   'ivr:main'
 ```
 
-**GSM dongles** (`yunapbx-dongle` only) use `config dongle '<name>'` with these options: `imei`, `name`, `inbound`, `inbound_dest`, `sms_dest` (an email address or a phone for SIP MESSAGE), `cid_normalize`. RSSI, operator and status are read live (§6) and never stored.
+**GSM dongles** (`yunapbx-dongle` only) are trunks with `mode 'dongle'`, so routes, emergency numbers and incoming destinations treat them like any trunk:
+
+```
+config trunk 'gsm'
+    option name           'GSM'
+    option mode           'dongle'
+    option imei           '358123456789012'   # chan_dongle finds the modem's ports by IMEI
+    option rxgain         '0'                 # -20..20
+    option txgain         '0'
+    option inbound        'dest'              # the DID is the SIM's number, if the network sends it
+    option inbound_dest   'phone:alice'
+    list   sms_email      'office@example.com'
+```
+
+- Calls go out with `Dial(Dongle/<trunk>/<number>)`. The network sets the caller ID, so the caller ID options do not apply. When the modem is missing, the route goes on to its next trunk.
+- Received SMS and USSD replies go to `sms`/`ussd` in `tr-<trunk>-in`. `/usr/libexec/yunapbx/sms-in` gets the text base64-encoded; only base64 and dial characters reach the shell. It runs as the asterisk user and cannot read UCI, so the generator writes its settings to `/var/etc/yunapbx/yunapbx-sms.json`.
+- Every message goes to `<storage or /etc/yunapbx>/sms/sms.log`: JSON lines, mode 0640, cut to the newest 500 lines once it reaches 256 KiB. SMS (not USSD) are also e-mailed to `sms_email` through the voicemail mailer.
+- The SMS page lists the log and sends SMS and USSD codes (`dongle sms` / `dongle ussd`, with the text as one quoted CLI argument).
+- Forwarding SMS to phones as SIP MESSAGE is not done yet.
+- RSSI, operator and status are read live (§6) and never stored.
+- Without the package, dongle trunks are disabled with a warning.
+- The package adds the asterisk user to group `dialout` (serial ports are `root:dialout 0660`) and restarts Asterisk.
 
 ### 3.6 Emergency numbers (legacy `EmergencyNumbers`)
 
@@ -494,7 +515,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
    - forward and DND badges;
    - edit in a modal with tabs (General / Media / Routing / Voicemail / Features);
    - bulk create;
-   - a "show credentials" button with QR code for softphones (v1.1).
+   - a "Softphone" button with the account details and a QR code (Grandstream Wave account XML, or a `sip:user:password@host:port` address).
 3. **Trunks:** SIP trunks with live registration and latency, and dongles (with the module) with RSSI and operator.
 4. **Outgoing rules:** a sortable grid of routes, plus emergency numbers and CID mapping.
 5. **Incoming:** caller rules (sortable), DIDs and time switches.
@@ -762,7 +783,7 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 | `FC_CallMonitor*` | `can_spy` + `*69` | off by default |
 | `Groups`, `Templates*` | `phone_defaults` | stamp-on-create |
 | `SipProviders*` | `config trunk` | |
-| `Dongles*` | `config dongle` | module |
+| `Dongles*` | `config trunk` with `mode 'dongle'` | module |
 | `OutgoingRules`, `*_Rules` | `config route` + `phone.route` list | |
 | `OutgoingCIDRules` | `phone.outbound_cid`, `config cid_map` | |
 | `EmergencyNumbers` | `config emergency` | |

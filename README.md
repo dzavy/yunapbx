@@ -2,12 +2,14 @@
 
 A small-office PBX for OpenWrt: configure Asterisk entirely from LuCI.
 
-> **Status: early development (Phase 2).** Phones, SIP trunks, outgoing
+> **Status: early development (Phase 3).** Phones, SIP trunks, outgoing
 > routes with failover, emergency numbers, DIDs, caller rules, timeframes,
 > voicemail with e-mail, call forwarding/DND feature codes, call history,
 > live status, IVR menus, ring groups, conferences, call parking, sound and
-> music on hold uploads (or recording a sound by phone with `*55<n>`) and a
-> diagnostics page work. See [the specification](docs/REWRITE_SPEC.md).
+> music on hold uploads (or recording a sound by phone with `*55<n>`), a
+> diagnostics page and softphone set-up with a QR code work. Optional
+> packages add call recording and GSM USB modems with SMS. See
+> [the specification](docs/REWRITE_SPEC.md).
 
 ## How it works
 
@@ -61,6 +63,13 @@ echo https://dzavy.github.io/yunapbx/25.12/packages.adb >> /etc/apk/repositories
 apk update
 apk add luci-app-yunapbx
 ```
+
+Optional extras, each a separate package:
+
+- `apk add yunapbx-recording`: record calls of selected phones to the storage
+  device;
+- `apk add yunapbx-dongle`: GSM USB modems (chan_dongle) as trunks, with SMS
+  and USSD.
 
 Later releases arrive with `apk upgrade`. The feed page lists the exact
 commands and package versions.

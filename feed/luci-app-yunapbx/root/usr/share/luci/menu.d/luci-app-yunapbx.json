@@ -159,5 +159,21 @@
 				"luci-app-yunapbx"
 			]
 		}
+	},
+	"admin/services/yunapbx/sms": {
+		"title": "SMS",
+		"order": 38,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/sms"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx"
+			],
+			"fs": {
+				"/usr/share/yunapbx/modules/dongle": "file"
+			}
+		}
 	}
 }

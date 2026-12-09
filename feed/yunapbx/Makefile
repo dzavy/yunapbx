@@ -103,7 +103,7 @@ define Package/yunapbx/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/yunapbx disable
-for f in pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf; do
+for f in pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf dongle.conf; do
 	[ -f "/etc/asterisk/$$f.yunapbx-orig" ] && mv "/etc/asterisk/$$f.yunapbx-orig" "/etc/asterisk/$$f"
 done
 exit 0
@@ -150,5 +150,35 @@ define Package/yunapbx-recording/postrm
 exit 0
 endef
 
+define Package/yunapbx-dongle
+  SECTION:=net
+  CATEGORY:=Network
+  SUBMENU:=Telephony
+  TITLE:=YunaPBX GSM dongle trunks and SMS
+  DEPENDS:=+yunapbx +asterisk-chan-dongle +asterisk-app-system +kmod-usb-serial-option +usb-modeswitch
+  PKGARCH:=all
+endef
+
+define Package/yunapbx-dongle/description
+  Use Huawei-style GSM USB modems with voice support (chan_dongle) as
+  trunks. Received SMS are logged and can be sent on by e-mail; SMS and
+  USSD requests can be sent from the web interface.
+endef
+
+define Package/yunapbx-dongle/install
+	$(INSTALL_DIR) $(1)/usr/share/yunapbx/modules $(1)/etc/uci-defaults $(1)/usr/libexec/yunapbx
+	touch $(1)/usr/share/yunapbx/modules/dongle
+	$(INSTALL_BIN) ./src/libexec/sms-in $(1)/usr/libexec/yunapbx/sms-in
+	$(INSTALL_BIN) ./files/yunapbx-dongle.uci-defaults $(1)/etc/uci-defaults/92-yunapbx-dongle
+endef
+
+# Regenerate without the dongles once removed.
+define Package/yunapbx-dongle/postrm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || /usr/sbin/yunapbx-gen apply >/dev/null 2>&1
+exit 0
+endef
+
 $(eval $(call BuildPackage,yunapbx))
 $(eval $(call BuildPackage,yunapbx-recording))
+$(eval $(call BuildPackage,yunapbx-dongle))

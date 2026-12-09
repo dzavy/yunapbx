@@ -1,0 +1,27 @@
+#!/bin/sh
+# yunapbx-dongle: let Asterisk open the modems' serial ports (/dev/ttyUSB*
+# are root:dialout 0660), take over dongle.conf, then regenerate the
+# configuration and load chan_dongle.
+
+. /lib/functions.sh
+group_add_user dialout asterisk
+
+# yunapbx replaces dongle.conf with an include stub on install; do it again
+# in case asterisk-chan-dongle put its sample file (with a [dongle0]) back.
+ASTDIR=/etc/asterisk
+LIVE=/var/etc/yunapbx
+conf="$ASTDIR/dongle.conf"
+if ! grep -q '^; Managed by YunaPBX' "$conf" 2>/dev/null; then
+	[ -f "$conf" ] && [ ! -e "$conf.yunapbx-orig" ] && mv "$conf" "$conf.yunapbx-orig"
+	cat > "$conf" <<STUB
+; Managed by YunaPBX. Configure via LuCI (Services -> PBX) or /etc/config/yunapbx.
+; The generated configuration is in $LIVE/dongle.conf
+; The original file was saved as dongle.conf.yunapbx-orig
+#tryinclude "$LIVE/dongle.conf"
+STUB
+fi
+
+/usr/sbin/yunapbx-gen apply >/dev/null 2>&1
+# Asterisk only picks up the new group when it starts again.
+/etc/init.d/asterisk restart >/dev/null 2>&1
+exit 0

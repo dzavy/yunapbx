@@ -12,6 +12,7 @@ import { render_pjsip } from 'yunapbx.pjsip';
 import { render_extensions } from 'yunapbx.dialplan';
 import { render_voicemail, render_msmtprc } from 'yunapbx.voicemail';
 import { render_queues, render_confbridge, render_parking, render_moh } from 'yunapbx.apps';
+import { render_dongle, render_sms_conf, SMS_CONF } from 'yunapbx.dongle';
 
 function render_rtp(m) {
 	return file([
@@ -76,6 +77,8 @@ export const FILES = [
 	[ 'queues.conf',     render_queues,     420 ],
 	[ 'confbridge.conf', render_confbridge, 420 ],
 	[ 'res_parking.conf', render_parking,   420 ],
+	[ 'dongle.conf',     render_dongle,     420 ],               // yunapbx-dongle only
+	[ SMS_CONF,          render_sms_conf,   420 ],
 	[ 'extensions.conf', render_extensions, 420 ],
 	[ 'msmtprc',         render_msmtprc,    384, 'asterisk:asterisk' ], // 0600
 ];

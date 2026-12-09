@@ -16,6 +16,7 @@ return view.extend({
 		return Promise.all([
 			common.callLastApply(),
 			common.callLiveStatus().catch(function() { return null; }),
+			common.callStatus().catch(function() { return {}; }),
 			uci.load('yunapbx')
 		]);
 	},
@@ -29,6 +30,22 @@ return view.extend({
 			out = E('em', {}, _('Not applied yet'));
 		else if (!st.enabled)
 			out = E('em', {}, _('Disabled'));
+		else if (st.mode == 'dongle') {
+			var d = st.device;
+			out = [];
+			if (!d)
+				out.push(E('span', { 'class': 'label warning' }, _('Modem not found')));
+			else {
+				var busy = [ 'Free', 'Ring', 'Dialing', 'Outgoing', 'Incoming', 'Active', 'Held', 'Waiting' ];
+				out.push(E('span', { 'class': 'label' + (busy.indexOf(d.state) >= 0 ? ' success' : ' warning') }, d.state));
+				if (d.provider && d.provider != 'NONE')
+					out.push(' ', d.provider);
+				if (d.dbm != null)
+					out.push(' ', _('signal %d dBm').format(d.dbm));
+			}
+			if (st.calls)
+				out.push(' ', E('span', { 'class': 'label notice' }, _('%d calls').format(st.calls)));
+		}
 		else {
 			out = [];
 			if (st.mode == 'register')
@@ -58,7 +75,17 @@ return view.extend({
 	render: function(data) {
 		var report = data[0], view = this;
 		this.live = data[1];
+		// GSM modems: when yunapbx-dongle is installed, or still configured.
+		var dongle = !!(data[2] && data[2].modules && data[2].modules.dongle) ||
+			uci.sections('yunapbx', 'trunk').some(function(t) { return t.mode == 'dongle'; });
 		var m, s, o;
+		// Options that only apply to SIP trunks. Reverse, so that trunks
+		// without a mode option (= register) keep them.
+		var sip = function(o) {
+			if (dongle)
+				o.depends({ mode: 'dongle', '!reverse': true });
+			return o;
+		};
 
 		m = new form.Map('yunapbx', _('Trunks'),
 			_('Connections to SIP providers. Calls go out through the <a href="%s">outgoing routes</a>; incoming calls are routed by the <a href="%s">incoming rules</a>.')
@@ -97,14 +124,42 @@ return view.extend({
 		o = s.taboption('general', form.ListValue, 'mode', _('Mode'));
 		o.value('register', _('Register with user name and password'));
 		o.value('ip', _('IP authentication (no registration)'));
+		if (dongle)
+			o.value('dongle', _('GSM USB modem'));
 		o.default = 'register';
 		o.modalonly = true;
 
-		o = s.taboption('general', form.Value, 'host', _('Server'));
+		o = sip(s.taboption('general', form.Value, 'host', _('Server')));
 		o.datatype = 'host';
 		o.rmempty = false;
 
-		o = s.taboption('general', form.Value, 'port', _('Port'));
+		o = s.taboption('general', form.Value, 'imei', _('Modem IMEI'),
+			_('15 digits, printed on the modem.'));
+		o.depends('mode', 'dongle');
+		o.datatype = 'and(uinteger,rangelength(15,15))';
+		o.rmempty = false;
+		o.modalonly = true;
+
+		o = s.taboption('general', form.DynamicList, 'sms_email', _('E-mail received SMS to'),
+			_('Uses the e-mail settings on the <a href="%s">settings page</a>. All messages are also listed on the <a href="%s">SMS page</a>.')
+				.format(L.url('admin/services/yunapbx/settings'), L.url('admin/services/yunapbx/sms')));
+		o.depends('mode', 'dongle');
+		o.validate = V.email;
+		o.modalonly = true;
+
+		o = s.taboption('advanced', form.Value, 'rxgain', _('Incoming volume'), _('-20 to 20'));
+		o.depends('mode', 'dongle');
+		o.datatype = 'range(-20,20)';
+		o.placeholder = '0';
+		o.modalonly = true;
+
+		o = s.taboption('advanced', form.Value, 'txgain', _('Outgoing volume'), _('-20 to 20'));
+		o.depends('mode', 'dongle');
+		o.datatype = 'range(-20,20)';
+		o.placeholder = '0';
+		o.modalonly = true;
+
+		o = sip(s.taboption('general', form.Value, 'port', _('Port')));
 		o.datatype = 'port';
 		o.placeholder = '5060';
 		o.modalonly = true;
@@ -126,24 +181,24 @@ return view.extend({
 		o.datatype = 'or(ipaddr,cidr)';
 		o.modalonly = true;
 
-		o = s.taboption('callerid', form.Value, 'cid_number', _('Default caller ID'),
-			_('Used when neither the route nor the phone sets one.'));
+		o = sip(s.taboption('callerid', form.Value, 'cid_number', _('Default caller ID'),
+			_('Used when neither the route nor the phone sets one.')));
 		o.validate = V.dialstr;
 		o.modalonly = true;
 
-		o = s.taboption('callerid', form.Value, 'cid_name', _('Caller ID name'));
+		o = sip(s.taboption('callerid', form.Value, 'cid_name', _('Caller ID name')));
 		o.validate = V.label;
 		o.modalonly = true;
 
-		o = s.taboption('callerid', form.ListValue, 'cid_method', _('Send caller ID in'),
-			_('Many providers expect the account in the From header and the caller ID in P-Asserted-Identity.'));
+		o = sip(s.taboption('callerid', form.ListValue, 'cid_method', _('Send caller ID in'),
+			_('Many providers expect the account in the From header and the caller ID in P-Asserted-Identity.')));
 		o.value('from', _('From header'));
 		o.value('pai', 'P-Asserted-Identity');
 		o.value('rpid', 'Remote-Party-ID');
 		o.modalonly = true;
 
-		o = s.taboption('callerid', form.Flag, 'trust_rpid', _('Trust provider identity headers'),
-			_('Take the caller ID of incoming calls from P-Asserted-Identity / Remote-Party-ID.'));
+		o = sip(s.taboption('callerid', form.Flag, 'trust_rpid', _('Trust provider identity headers'),
+			_('Take the caller ID of incoming calls from P-Asserted-Identity / Remote-Party-ID.')));
 		o.modalonly = true;
 
 		o = s.taboption('callerid', form.Flag, 'cid_normalize', _('Normalise incoming caller ID'),
@@ -166,19 +221,19 @@ return view.extend({
 		o.validate = V.username;
 		o.modalonly = true;
 
-		o = s.taboption('advanced', form.Value, 'outbound_proxy', _('Outbound proxy'));
+		o = sip(s.taboption('advanced', form.Value, 'outbound_proxy', _('Outbound proxy')));
 		o.datatype = 'host';
 		o.modalonly = true;
 
-		o = s.taboption('advanced', form.Value, 'from_user', _('From user'));
+		o = sip(s.taboption('advanced', form.Value, 'from_user', _('From user')));
 		o.validate = V.username;
 		o.modalonly = true;
 
-		o = s.taboption('advanced', form.Value, 'from_domain', _('From domain'));
+		o = sip(s.taboption('advanced', form.Value, 'from_domain', _('From domain')));
 		o.datatype = 'host';
 		o.modalonly = true;
 
-		o = s.taboption('advanced', form.Flag, 'user_eq_phone', _('Add user=phone'));
+		o = sip(s.taboption('advanced', form.Flag, 'user_eq_phone', _('Add user=phone')));
 		o.modalonly = true;
 
 		o = s.taboption('advanced', form.Value, 'expiry', _('Registration interval'), _('Seconds'));
@@ -187,19 +242,19 @@ return view.extend({
 		o.depends('mode', 'register');
 		o.modalonly = true;
 
-		o = s.taboption('advanced', form.Value, 'qualify', _('Keep-alive interval'), _('Seconds; 0 disables.'));
+		o = sip(s.taboption('advanced', form.Value, 'qualify', _('Keep-alive interval'), _('Seconds; 0 disables.')));
 		o.datatype = 'range(0,3600)';
 		o.placeholder = '60';
 		o.modalonly = true;
 
-		o = s.taboption('advanced', form.MultiValue, 'codec', _('Codecs'));
+		o = sip(s.taboption('advanced', form.MultiValue, 'codec', _('Codecs')));
 		o.value('alaw', 'G.711 A-law');
 		o.value('ulaw', 'G.711 μ-law');
 		o.value('g722', 'G.722');
 		o.default = 'alaw ulaw';
 		o.modalonly = true;
 
-		o = s.taboption('advanced', form.ListValue, 'dtmf_mode', _('DTMF'));
+		o = sip(s.taboption('advanced', form.ListValue, 'dtmf_mode', _('DTMF')));
 		o.value('rfc4733', 'RFC 4733');
 		o.value('inband', _('In-band'));
 		o.value('info', 'SIP INFO');

@@ -6,6 +6,7 @@
 'use strict';
 
 import { rx } from 'yunapbx.asterisk';
+import { parse_devices, dongles } from 'yunapbx.dongle';
 
 export const FEATURE_KEYS = [ 'cfu', 'cfb', 'cfna', 'dnd' ];
 
@@ -90,8 +91,20 @@ export function status(bin, model) {
 		};
 	}
 
+	let devs = length(dongles(model)) ? parse_devices(rx(bin, 'dongle show devices').output) : {};
 	let trunks = {};
 	for (let t in model.trunk) {
+		if (t.mode == 'dongle') {
+			let d = devs[t['.name']];
+			trunks[t['.name']] = {
+				enabled: t.enabled,
+				mode: t.mode,
+				// null: chan_dongle has not found the modem (yet).
+				device: d,
+				calls: length(filter(channels, (ch) => index(ch.channel, `Dongle/${t['.name']}-`) == 0)),
+			};
+			continue;
+		}
 		let id = `trunk-${t['.name']}`;
 		let c = contacts[id]?.[0];
 		trunks[t['.name']] = {

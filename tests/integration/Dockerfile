@@ -24,13 +24,17 @@ COPY feed/yunapbx/src/sbin/yunapbx-gen        /usr/sbin/yunapbx-gen
 COPY feed/yunapbx/src/yunapbx-gen.uc          /usr/share/yunapbx/yunapbx-gen.uc
 COPY feed/yunapbx/src/ucode/yunapbx/          /usr/share/ucode/yunapbx/
 COPY tests/integration/run-in-container.sh    /usr/local/bin/run-tests
-# What yunapbx-recording installs besides its dependencies.
-RUN mkdir -p /usr/share/yunapbx/modules && touch /usr/share/yunapbx/modules/recording
+# What yunapbx-recording and yunapbx-dongle install besides their
+# dependencies; the dongle's uci-defaults puts asterisk in group dialout.
+COPY feed/yunapbx/src/libexec/sms-in          /usr/libexec/yunapbx/sms-in
+RUN mkdir -p /usr/share/yunapbx/modules && \
+    touch /usr/share/yunapbx/modules/recording /usr/share/yunapbx/modules/dongle && \
+    . /lib/functions.sh && group_add_user dialout asterisk
 COPY tests/golden/pbx/config/yunapbx          /usr/local/share/yunapbx-test/pbx.uci
 COPY tests/integration/e2e.uci                /usr/local/share/yunapbx-test/e2e.uci
 COPY tests/integration/e2e.sh                 /usr/local/bin/e2e
 COPY tests/integration/peer/                  /etc/peer/
 
-RUN chmod 0755 /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
+RUN chmod 0755 /usr/libexec/yunapbx/sms-in /etc/init.d/yunapbx /etc/uci-defaults/90-yunapbx /usr/sbin/yunapbx-gen /usr/local/bin/run-tests /usr/local/bin/e2e
 
 CMD ["/bin/sh", "/usr/local/bin/run-tests"]

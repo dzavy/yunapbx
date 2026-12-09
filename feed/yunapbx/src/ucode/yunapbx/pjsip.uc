@@ -165,7 +165,7 @@ export function render_pjsip(m, net) {
 		if (ph.enabled)
 			push(blocks, ...phone_blocks(m, ph));
 	for (let t in m.trunk)
-		if (t.enabled)
+		if (t.enabled && t.mode != 'dongle')
 			push(blocks, ...trunk_blocks(m, t));
 	return file(blocks);
 };

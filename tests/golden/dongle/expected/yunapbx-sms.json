@@ -1,0 +1,14 @@
+{
+  "log": "/mnt/usb/pbx/sms/sms.log",
+  "from": "pbx@example.com",
+  "mail": true,
+  "trunks": {
+    "gsm": {
+      "name": "GSM",
+      "email": [
+        "office@example.com",
+        "boss@example.com"
+      ]
+    }
+  }
+}

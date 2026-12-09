@@ -10,7 +10,7 @@
 // Option fields: check, type ('int'|'bool'|string), list, default, required.
 'use strict';
 
-import { check, uint, oneof } from 'yunapbx.checks';
+import { check, uint, oneof, re } from 'yunapbx.checks';
 import { check_interval } from 'yunapbx.timeframe';
 
 const C = check;
@@ -124,8 +124,10 @@ export const SCHEMA = {
 		options: {
 			enabled:        { check: C.bool, type: 'bool', default: '1' },
 			name:           { check: C.label, required: true },
-			mode:           { check: oneof('register', 'ip'), default: 'register' },
-			host:           { check: C.host, required: true },
+			// dongle: a GSM USB modem (yunapbx-dongle), found by its IMEI.
+			mode:           { check: oneof('register', 'ip', 'dongle'), default: 'register' },
+			// Required for register and ip (semantic.uc).
+			host:           { check: C.host },
 			port:           { check: C.port, type: 'int', default: '5060' },
 			outbound_proxy: { check: C.host },
 			username:       { check: C.username },
@@ -146,6 +148,12 @@ export const SCHEMA = {
 			cid_normalize:  { check: C.bool, type: 'bool', default: '1' },
 			inbound:        { check: oneof('did', 'dest'), default: 'did' },
 			inbound_dest:   { check: C.dest },
+			// mode dongle
+			imei:           { check: re(/^[0-9]{15}$/, 'must be 15 digits') },
+			rxgain:         { check: re(/^-?([0-9]|1[0-9]|20)$/, 'must be between -20 and 20'), type: 'int', default: '0' },
+			txgain:         { check: re(/^-?([0-9]|1[0-9]|20)$/, 'must be between -20 and 20'), type: 'int', default: '0' },
+			// Received SMS are e-mailed here.
+			sms_email:      { check: C.email, list: true },
 		},
 	},
 

@@ -19,6 +19,8 @@ export const RELOAD = [
 	[ 'queues.conf',     'module reload app_queue.so' ],
 	[ 'confbridge.conf', 'module reload app_confbridge.so' ],
 	[ 'res_parking.conf', 'module reload res_parking.so' ],
+	// Waits for calls on the dongles to end.
+	[ 'dongle.conf',     'dongle reload gracefully' ],
 	[ 'extensions.conf', 'dialplan reload' ],
 ];
 

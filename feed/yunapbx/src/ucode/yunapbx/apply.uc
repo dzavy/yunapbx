@@ -14,6 +14,7 @@ import { render, file_meta } from 'yunapbx.render';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as asterisk from 'yunapbx.asterisk';
 import { sound_dir, moh_dir, moh_classes, recording } from 'yunapbx.model';
+import { dongles, sms_dir } from 'yunapbx.dongle';
 import { read_file, write_file, chown_names, is_dir, mkdir_p, rm_rf, list_files, run, shell_quote } from 'yunapbx.util';
 
 export const DEFAULTS = {
@@ -111,6 +112,8 @@ function ensure_media_dirs(o, model) {
 		push(dirs, moh_dir(model, c['.name']));
 	if (recording(model))
 		push(dirs, recording(model).dir);
+	if (length(dongles(model)))
+		push(dirs, sms_dir(model));
 	for (let d in dirs) {
 		if (is_dir(o.root + d))
 			continue;
