@@ -1,0 +1,525 @@
+Asterisk Call Manager/12.0.0
+Response: Success
+ActionID: login
+Message: Authentication accepted
+
+Response: Success
+ActionID: cap-CoreShowChannels
+EventList: start
+Message: Channels will follow
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: PJSIP/203-0000001a
+ChannelState: 6
+ChannelStateDesc: Up
+CallerIDNum: 203
+CallerIDName: Carol
+ConnectedLineNum: <unknown>
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: ph-carol
+Exten: 290
+Priority: 1
+Uniqueid: 1796851343.72
+Linkedid: 1796851343.72
+Application: Park
+ApplicationData: 
+Duration: 00:00:04
+BridgeId: 0b3fec79-5358-4739-8dbd-0135c606e809
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: PJSIP/202-0000001c
+ChannelState: 6
+ChannelStateDesc: Up
+CallerIDNum: 202
+CallerIDName: Bob
+ConnectedLineNum: s
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: route-national-dial
+Exten: s
+Priority: 5
+Uniqueid: 1796851346.76
+Linkedid: 1796851346.76
+Application: Dial
+ApplicationData: PJSIP/420601234567@trunk-prov,,b(yuna-predial^s^1(420222333302,))
+Duration: 00:00:01
+BridgeId: 204c57ef-84b1-4a26-b8d7-f89c3f75fd87
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: PJSIP/202-00000018
+ChannelState: 0
+ChannelStateDesc: Down
+CallerIDNum: 202
+CallerIDName: Bob
+ConnectedLineNum: 0601234567
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: ph-bob
+Exten: 202
+Priority: 1
+Uniqueid: 1796851343.70
+Linkedid: 1796851343.65
+Application: AppDial
+ApplicationData: (Outgoing Line)
+Duration: 00:00:04
+BridgeId: 
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: Local/202@yuna-rg-member-0000000a;2
+ChannelState: 4
+ChannelStateDesc: Ring
+CallerIDNum: 0601234567
+CallerIDName: <unknown>
+ConnectedLineNum: 202
+ConnectedLineName: Bob
+Language: en
+AccountCode: 
+Context: yuna-rg-member
+Exten: 202
+Priority: 3
+Uniqueid: 1796851343.69
+Linkedid: 1796851343.65
+Application: Dial
+ApplicationData: PJSIP/202
+Duration: 00:00:04
+BridgeId: 
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: Local/202@yuna-rg-member-0000000a;1
+ChannelState: 0
+ChannelStateDesc: Down
+CallerIDNum: 420222333600
+CallerIDName: <unknown>
+ConnectedLineNum: <unknown>
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: yuna-rg-member
+Exten: 202
+Priority: 1
+Uniqueid: 1796851343.68
+Linkedid: 1796851343.65
+Application: AppQueue
+ApplicationData: (Outgoing Line)
+Duration: 00:00:04
+BridgeId: 
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: PJSIP/201-00000019
+ChannelState: 0
+ChannelStateDesc: Down
+CallerIDNum: 201
+CallerIDName: Alice
+ConnectedLineNum: 0601234567
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: ph-alice
+Exten: 201
+Priority: 1
+Uniqueid: 1796851343.71
+Linkedid: 1796851343.65
+Application: AppDial
+ApplicationData: (Outgoing Line)
+Duration: 00:00:04
+BridgeId: 
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: PJSIP/201-0000001b
+ChannelState: 6
+ChannelStateDesc: Up
+CallerIDNum: 201
+CallerIDName: Alice
+ConnectedLineNum: <unknown>
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: conf-room
+Exten: s
+Priority: 2
+Uniqueid: 1796851343.73
+Linkedid: 1796851343.73
+Application: ConfBridge
+ApplicationData: room,yuna-bridge-room,yuna-user-room
+Duration: 00:00:04
+BridgeId: 55e929a0-5385-4e98-b8b6-cc7f7a52bd61
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: PJSIP/trunk-prov-00000017
+ChannelState: 4
+ChannelStateDesc: Ring
+CallerIDNum: 0601234567
+CallerIDName: <unknown>
+ConnectedLineNum: <unknown>
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: rg-sales
+Exten: s
+Priority: 1
+Uniqueid: 1796851343.65
+Linkedid: 1796851343.65
+Application: Queue
+ApplicationData: rg-sales,r,,,20
+Duration: 00:00:04
+BridgeId: 
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: PJSIP/trunk-prov-0000001d
+ChannelState: 6
+ChannelStateDesc: Up
+CallerIDNum: s
+CallerIDName: <unknown>
+ConnectedLineNum: 420222333302
+ConnectedLineName: Bob
+Language: en
+AccountCode: 
+Context: tr-prov-in
+Exten: 
+Priority: 1
+Uniqueid: 1796851346.77
+Linkedid: 1796851346.76
+Application: AppDial
+ApplicationData: (Outgoing Line)
+Duration: 00:00:01
+BridgeId: 204c57ef-84b1-4a26-b8d7-f89c3f75fd87
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: Local/201@yuna-rg-member-00000009;1
+ChannelState: 0
+ChannelStateDesc: Down
+CallerIDNum: 420222333600
+CallerIDName: <unknown>
+ConnectedLineNum: <unknown>
+ConnectedLineName: <unknown>
+Language: en
+AccountCode: 
+Context: yuna-rg-member
+Exten: 201
+Priority: 1
+Uniqueid: 1796851343.66
+Linkedid: 1796851343.65
+Application: AppQueue
+ApplicationData: (Outgoing Line)
+Duration: 00:00:04
+BridgeId: 
+
+Event: CoreShowChannel
+ActionID: cap-CoreShowChannels
+Channel: Local/201@yuna-rg-member-00000009;2
+ChannelState: 4
+ChannelStateDesc: Ring
+CallerIDNum: 0601234567
+CallerIDName: <unknown>
+ConnectedLineNum: 201
+ConnectedLineName: Alice
+Language: en
+AccountCode: 
+Context: yuna-rg-member
+Exten: 201
+Priority: 3
+Uniqueid: 1796851343.67
+Linkedid: 1796851343.65
+Application: Dial
+ApplicationData: PJSIP/201
+Duration: 00:00:04
+BridgeId: 
+
+Event: CoreShowChannelsComplete
+ActionID: cap-CoreShowChannels
+EventList: Complete
+ListItems: 11
+
+Response: Success
+ActionID: cap-QueueStatus
+EventList: start
+Message: Queue status will follow
+
+Event: QueueParams
+Queue: rg-sales
+Max: 0
+Strategy: ringall
+Calls: 1
+Holdtime: 0
+TalkTime: 0
+Completed: 0
+Abandoned: 3
+ServiceLevel: 0
+ServicelevelPerf: 0.0
+ServicelevelPerf2: 0.0
+Weight: 0
+ActionID: cap-QueueStatus
+
+Event: QueueMember
+Queue: rg-sales
+Name: Bob
+Location: Local/202@yuna-rg-member/n
+StateInterface: PJSIP/202
+Membership: static
+Penalty: 0
+CallsTaken: 0
+LastCall: 0
+LastPause: 0
+LoginTime: 1796851187
+InCall: 0
+Status: 2
+Paused: 0
+PausedReason: 
+Wrapuptime: 0
+ActionID: cap-QueueStatus
+
+Event: QueueMember
+Queue: rg-sales
+Name: Alice
+Location: Local/201@yuna-rg-member/n
+StateInterface: PJSIP/201
+Membership: static
+Penalty: 0
+CallsTaken: 0
+LastCall: 0
+LastPause: 0
+LoginTime: 1796851187
+InCall: 0
+Status: 2
+Paused: 0
+PausedReason: 
+Wrapuptime: 0
+ActionID: cap-QueueStatus
+
+Event: QueueEntry
+Queue: rg-sales
+Position: 1
+Channel: PJSIP/trunk-prov-00000017
+Uniqueid: 1796851343.65
+CallerIDNum: 0601234567
+CallerIDName: unknown
+ConnectedLineNum: unknown
+ConnectedLineName: unknown
+Wait: 4
+Priority: 0
+ActionID: cap-QueueStatus
+
+Event: QueueStatusComplete
+ActionID: cap-QueueStatus
+EventList: Complete
+ListItems: 4
+
+Response: Success
+ActionID: cap-ConfbridgeListRooms
+EventList: start
+Message: Confbridge conferences will follow
+
+Event: ConfbridgeListRooms
+ActionID: cap-ConfbridgeListRooms
+Conference: room
+Parties: 1
+Marked: 0
+Locked: No
+Muted: No
+
+Event: ConfbridgeListRoomsComplete
+ActionID: cap-ConfbridgeListRooms
+EventList: Complete
+ListItems: 1
+
+Response: Success
+ActionID: cap-ParkedCalls
+EventList: start
+Message: Parked calls will follow
+
+Event: ParkedCall
+ParkeeChannel: PJSIP/203-0000001a
+ParkeeChannelState: 6
+ParkeeChannelStateDesc: Up
+ParkeeCallerIDNum: 203
+ParkeeCallerIDName: Carol
+ParkeeConnectedLineNum: <unknown>
+ParkeeConnectedLineName: <unknown>
+ParkeeLanguage: en
+ParkeeAccountCode: 
+ParkeeContext: ph-carol
+ParkeeExten: 290
+ParkeePriority: 1
+ParkeeUniqueid: 1796851343.72
+ParkeeLinkedid: 1796851343.72
+ParkerDialString: PJSIP/203
+Parkinglot: default
+ParkingSpace: 294
+ParkingTimeout: 42
+ParkingDuration: 3
+ActionID: cap-ParkedCalls
+
+Event: ParkedCallsComplete
+ActionID: cap-ParkedCalls
+EventList: Complete
+ListItems: 1
+Total: 1
+
+Response: Success
+ActionID: cap-ExtensionStateList
+EventList: start
+Message: Extension Statuses will follow
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 203
+Context: yuna-int
+Hint: PJSIP/203
+Status: 1
+StatusText: InUse
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 202
+Context: yuna-int
+Hint: PJSIP/202
+Status: 1
+StatusText: InUse
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 201
+Context: yuna-int
+Hint: PJSIP/201
+Status: 1
+StatusText: InUse
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 298
+Context: yuna-park
+Hint: park:298@yuna-park
+Status: 0
+StatusText: Idle
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 296
+Context: yuna-park
+Hint: park:296@yuna-park
+Status: 0
+StatusText: Idle
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 297
+Context: yuna-park
+Hint: park:297@yuna-park
+Status: 0
+StatusText: Idle
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 294
+Context: yuna-park
+Hint: park:294@yuna-park
+Status: 1
+StatusText: InUse
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 295
+Context: yuna-park
+Hint: park:295@yuna-park
+Status: 0
+StatusText: Idle
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 292
+Context: yuna-park
+Hint: park:292@yuna-park
+Status: 0
+StatusText: Idle
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 293
+Context: yuna-park
+Hint: park:293@yuna-park
+Status: 0
+StatusText: Idle
+
+Event: ExtensionStatus
+ActionID: cap-ExtensionStateList
+Exten: 291
+Context: yuna-park
+Hint: park:291@yuna-park
+Status: 0
+StatusText: Idle
+
+Event: ExtensionStateListComplete
+ActionID: cap-ExtensionStateList
+EventList: Complete
+ListItems: 11
+
+Response: Success
+ActionID: cap-PJSIPShowRegistrationsOutbound
+EventList: start
+Message: Following are Events for each Outbound registration
+
+Event: OutboundRegistrationDetail
+ActionID: cap-PJSIPShowRegistrationsOutbound
+ObjectType: registration
+ObjectName: trunk-prov
+MaxRetries: 10000
+ClientUri: sip:420222333444@127.0.0.2:5070
+SecurityNegotiation: no
+AuthRejectionPermanent: true
+ServerUri: sip:127.0.0.2:5070
+MaxRandomInitialDelay: 10
+SupportPath: false
+RetryInterval: 60
+ContactHeaderParams: 
+Expiration: 300
+Transport: transport-udp
+Line: true
+ContactUser: 
+Endpoint: trunk-prov
+UserAgent: 
+ForbiddenRetryInterval: 600
+OutboundAuth: trunk-prov
+OutboundProxy: 
+FatalRetryInterval: 0
+SupportOutbound: no
+Status: Registered
+NextReg: 0
+
+Event: AuthDetail
+ActionID: cap-PJSIPShowRegistrationsOutbound
+ObjectType: auth
+ObjectName: trunk-prov
+OauthSecret: 
+PasswordDigest: 
+SupportedAlgorithmsUas: MD5
+RefreshToken: 
+Username: 420222333444
+Md5Cred: 
+Realm: 
+AuthType: userpass
+Password: tRunk-Secret1
+SupportedAlgorithmsUac: MD5
+NonceLifetime: 32
+OauthClientid: 
+
+Event: OutboundRegistrationDetailComplete
+ActionID: cap-PJSIPShowRegistrationsOutbound
+EventList: Complete
+ListItems: 1
+Registered: 1
+NotRegistered: 0
+

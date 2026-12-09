@@ -13,6 +13,7 @@ import { validate } from 'yunapbx.validate';
 import { render, file_meta } from 'yunapbx.render';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
 import * as tls from 'yunapbx.tls';
+import * as ami from 'yunapbx.ami';
 import * as asterisk from 'yunapbx.asterisk';
 import { sound_dir, moh_dir, moh_classes, recording } from 'yunapbx.model';
 import { dongles, sms_dir } from 'yunapbx.dongle';
@@ -72,6 +73,19 @@ function issue(message) {
 	return { section: null, option: null, message: message };
 }
 
+// The AMI secret of yunapbx-live: the one in the live manager.conf, so an
+// apply does not change it, else a new random one. yunapbx-live reads it
+// from there too.
+function ami_secret(o) {
+	let old = ami.read_secret(read_file(`${o.live}/manager.conf`));
+	if (old)
+		return old;
+	let rnd = fs.readfile('/dev/urandom', 16);
+	if (rnd == null || length(rnd) != 16)
+		die('Unable to read /dev/urandom');
+	return join('', map(split(rnd, ''), (c) => sprintf('%02x', ord(c))));
+}
+
 // Router facts plus warnings about them, given the validated model.
 function netinfo(o, model, warnings) {
 	let net = gather_netinfo(o);
@@ -80,6 +94,7 @@ function netinfo(o, model, warnings) {
 	if (net.wan_private && !model.sip.external_address)
 		push(warnings, { section: 'sip', option: 'external_address',
 			message: 'The WAN address of this router is private, so it is behind another NAT device. Set the public address if phones or SIP providers outside your network must reach the PBX.' });
+	net.ami_secret = ami_secret(o);
 	let t = tls.read_files(model, o.root);
 	if (t?.error)
 		push(warnings, { section: 'sip', option: 'tls_cert',
@@ -258,7 +273,10 @@ export function render_to(opts, dir) {
 	if (length(v.errors))
 		return { errors: v.errors, warnings: v.warnings };
 	mkdir_p(dir);
-	let files = render(v.model, netinfo(o, v.model, v.warnings));
+	let net = netinfo(o, v.model, v.warnings);
+	// Deterministic output (golden tests); apply generates the real one.
+	net.ami_secret = 'set-by-apply';
+	let files = render(v.model, net);
 	for (let name in sort(keys(files)))
 		write_file(`${dir}/${name}`, files[name], 420);  // 0644
 	return { errors: [], warnings: v.warnings, files: sort(keys(files)) };
@@ -464,7 +482,7 @@ export function generated_files(opts) {
 // Generated files are shown in LuCI, also to read-only users: never
 // include passwords or voicemail PINs.
 function redact(name, content) {
-	content = replace(content, /(^|\n)(password *= *)[^\n]*/g, '$1$2********');
+	content = replace(content, /(^|\n)((password|secret) *= *)[^\n]*/g, '$1$2********');
 	if (name == 'msmtprc')
 		content = replace(content, /(^|\n)password [^\n]*/g, '$1password ********');
 	if (match(name, /\.key$/))

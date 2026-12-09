@@ -44,6 +44,15 @@ call_talk() {
 	pget status
 }
 
+# live EXPR: evaluate a ucode expression on the yunapbx-live snapshot s.
+live() { ubus call yunapbx.live snapshot 2>/dev/null | ucode -l fs -e "let s = json(fs.stdin.read('all')); print($1);" 2>/dev/null; }
+live_is() { [ "$(live "$1")" = "$2" ]; }
+# live_expect NAME EXPR WANT: wait up to 5 s (at most 1 s of rate limit,
+# plus the time the events take) for the dashboard to show it.
+live_expect() {
+	if wait_for 5 live_is "$2" "$3"; then pass "$1"; else fail "$1 (got '$(live "$2")', expected '$3')" "$(ubus call yunapbx.live snapshot 2>&1 | head -60; tail -5 /tmp/yunapbx-live.log)"; fi
+}
+
 expect() { # name got want [details]
 	if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', expected '$3')" "${4:-}"; fi
 }
@@ -74,6 +83,16 @@ let s = live.status('/usr/sbin/asterisk', gen.model());
 print(s.phones.alice.registered, ' ', s.phones.bob.registered, ' ', s.trunks.prov.registration, '\n');
 " 2>&1)
 expect "live status parses real output" "$live" "true true Registered"
+
+# --- dashboard (yunapbx-live over AMI) ----------------------------------------------
+live_expect "dashboard: connected, phones idle" "s.connected + ' ' + s.phones.alice.state + ' ' + s.phones.bob.state" "true idle idle"
+live_expect "dashboard: trunk registration" "s.trunks.prov.registration" Registered
+pset bob_mode ignore
+peer "channel originate Local/202@t-alice application Wait 20" >/dev/null
+live_expect "dashboard: alice rings bob" "join(',', map(s.calls, (c) => c.from.id + '>' + c.to.id + ':' + c.state)) + ' ' + s.phones.bob.state" "alice>bob:ringing ringing"
+peer "channel request hangup all" >/dev/null
+live_expect "dashboard: call gone after hangup" "length(s.calls)" 0
+reset
 
 # --- internal call ------------------------------------------------------------------
 reset
@@ -122,6 +141,8 @@ dialout=$(awk -F: '$1 == "dialout" {print $3}' /etc/group)
 expect "Asterisk runs as asterisk after the restart" \
 	"$(awk -v g="$dialout" '/^Uid:/ {u = $2} /^Groups:/ {for (i = 2; i <= NF; i++) if ($i == g) d = 1} END {print u, d + 0}' /proc/$ast_pid/status 2>/dev/null)" \
 	"$(id -u asterisk) 1"
+# yunapbx-live reconnects by itself after the restart.
+if wait_for 15 live_is "s.connected" true; then pass "dashboard reconnects after an Asterisk restart"; else fail "dashboard reconnects after an Asterisk restart" "$(ubus call yunapbx.live snapshot; tail -5 /tmp/yunapbx-live.log)"; fi
 new_key=$(ls /var/etc/yunapbx/tls-*.key 2>/dev/null)
 if [ -n "$new_key" ] && [ "$new_key" != "$tls_key" ] && pbx 'pjsip show transport transport-tls' | grep -q "priv_key_file .*: $new_key"; then
 	pass "renewed certificate used after apply"
@@ -190,6 +211,9 @@ vm=/var/spool/asterisk/voicemail/default/201/INBOX
 wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; logread | grep -i voicemail | tail -20)"
 
 # --- Phase 2: ring group, IVR, conference, parking, recording ---------------------
+# The ring group skips members still in use: wait until the calls of the
+# previous tests are torn down.
+wait_for 10 live_is "s.phones.alice.state + ' ' + s.phones.bob.state" "idle idle"
 reset
 pset alice_mode ignore
 pset cid 0601234567
@@ -209,6 +233,8 @@ reset
 peer "channel originate Local/800@t-alice application Wait 20" >/dev/null
 peer "channel originate Local/800@t-bob application Wait 20" >/dev/null
 if wait_for 20 participants 2; then pass "conference: two participants"; else fail "conference: two participants" "$(pbx 'confbridge list'; pbx 'confbridge list room')"; fi
+live_expect "dashboard: conference with two participants" "s.conferences.room.members + ' ' + length(filter(s.calls, (c) => c.state == 'conference' && c.to.id == 'room'))" "2 2"
+
 peer "channel request hangup all" >/dev/null
 wait_for 10 participants 0
 
@@ -216,6 +242,8 @@ parked() { pbx 'parking show default' | grep -q "Space *: *$1$"; }
 reset
 peer "channel originate Local/290@t-alice application Wait 30" >/dev/null
 if wait_for 15 parked 291; then pass "parking: call parked in the first slot"; else fail "parking: call parked in the first slot" "$(pbx 'parking show default')"; fi
+live_expect "dashboard: parked call" "join(',', map(s.parked, (p) => p.space + ':' + p.number))" "291:201"
+
 st=$(call bob 291)
 expect "parking: picked up from the slot" "$st" ANSWER
 parked 291 && fail "parking: slot free again" "$(pbx 'parking show default')" || pass "parking: slot free again"

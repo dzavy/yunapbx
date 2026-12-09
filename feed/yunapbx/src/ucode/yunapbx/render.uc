@@ -13,6 +13,7 @@ import { render_extensions } from 'yunapbx.dialplan';
 import { render_voicemail, render_msmtprc } from 'yunapbx.voicemail';
 import { render_queues, render_confbridge, render_parking, render_moh } from 'yunapbx.apps';
 import { render_dongle, render_sms_conf, SMS_CONF } from 'yunapbx.dongle';
+import { PORT as AMI_PORT, USER as AMI_USER } from 'yunapbx.ami';
 
 function render_rtp(m) {
 	return file([
@@ -39,14 +40,32 @@ function render_logger(m) {
 	]);
 }
 
-// AMI stays disabled until a feature needs it. Managing the file ensures no
-// sample/default manager.conf with well-known credentials is ever active.
-function render_manager(m) {
+// AMI for yunapbx-live (the Status -> Telephony dashboard), on localhost
+// only, with one user that can read call state but not control calls
+// beyond what the "call" class allows. Managing the file also ensures no
+// sample manager.conf with well-known credentials is ever active.
+// net.ami_secret: kept across applies by apply.uc; without it AMI is off.
+function render_manager(m, net) {
+	let general = section('general', [
+		[ 'enabled', net.ami_secret ? 'yes' : 'no' ],
+		[ 'bindaddr', '127.0.0.1' ],
+		[ 'port', AMI_PORT ],
+		[ 'displayconnects', 'no' ],
+	]);
+	if (!net.ami_secret)
+		return file([ general ]);
 	return file([
-		section('general', [
-			[ 'enabled', 'no' ],
-			[ 'bindaddr', '127.0.0.1' ],
-			[ 'port', '5038' ],
+		general,
+		section(AMI_USER, [
+			[ 'secret', net.ami_secret ],
+			[ 'deny', '0.0.0.0/0.0.0.0' ],
+			[ 'permit', '127.0.0.1/255.255.255.255' ],
+			// Events: channels, queues, registrations. Actions: the list
+			// actions of the dashboard (CoreShowChannels, QueueStatus,
+			// ConfbridgeListRooms, ParkedCalls, ExtensionStateList,
+			// PJSIPShowRegistrationsOutbound).
+			[ 'read', 'call,agent,system' ],
+			[ 'write', 'call,reporting' ],
 		]),
 	]);
 }
@@ -89,7 +108,7 @@ function render_cdr_custom(m) {
 export const FILES = [
 	[ 'rtp.conf',        render_rtp,        420 ],               // 0644
 	[ 'pjsip.conf',      render_pjsip,      416, 'root:asterisk' ], // 0640
-	[ 'manager.conf',    render_manager,    420 ],
+	[ 'manager.conf',    render_manager,    416, 'root:asterisk' ],  // AMI secret
 	[ 'logger.conf',     render_logger,     420 ],
 	[ 'voicemail.conf',  render_voicemail,  416, 'root:asterisk' ],
 	[ 'cdr.conf',        render_cdr,        420 ],

@@ -68,5 +68,8 @@ system(`mkdir -p '${tmp}/live'; cp '${golden}/etc/ssl/pbx.key' '${tmp}/live/${t.
 let shown = generated_file({ live: `${tmp}/live` }, t.key_name);
 ok(shown != null && index(shown, 'PRIVATE KEY') < 0, 'key not shown in LuCI');
 
+fs.writefile(`${tmp}/live/manager.conf`, '[yunapbx-live]\nsecret = 0123456789abcdef\n');
+is(generated_file({ live: `${tmp}/live` }, 'manager.conf'), '[yunapbx-live]\nsecret = ********\n', 'AMI secret not shown in LuCI');
+
 system(`rm -rf '${tmp}'`);
 done();

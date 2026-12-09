@@ -53,7 +53,8 @@ define Package/yunapbx
 	+msmtp \
 	+qrencode \
 	+ca-bundle \
-	+ucode +ucode-mod-uci +ucode-mod-fs +rpcd-mod-ucode
+	+ucode +ucode-mod-uci +ucode-mod-fs +rpcd-mod-ucode \
+	+ucode-mod-socket +ucode-mod-uloop +ucode-mod-ubus
   PKGARCH:=all
 endef
 
@@ -93,6 +94,9 @@ define Package/yunapbx/install
 
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
 	$(INSTALL_DATA) ./src/rpcd/yunapbx.uc $(1)/usr/share/rpcd/ucode/yunapbx
+
+	$(INSTALL_DIR) $(1)/usr/libexec/yunapbx
+	$(INSTALL_BIN) ./src/libexec/yunapbx-live $(1)/usr/libexec/yunapbx/yunapbx-live
 endef
 
 define Package/yunapbx/postinst

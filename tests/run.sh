@@ -141,7 +141,10 @@ export FAKE_AST_DOWN=1
 apply apply
 unset FAKE_AST_DOWN
 check_status first-apply-asterisk-down ok
-if diff -r "$ROOT/tests/golden/minimal/expected" "$LIVE" > /dev/null; then pass "apply/live-files-written"; else fail "apply/live-files-written"; fi
+# Same as "yunapbx-gen render" except for the generated AMI secret.
+secret=$(sed -n 's/^secret = //p' "$LIVE/manager.conf")
+if [ "${#secret}" = 32 ] && diff -r -I '^secret = ' "$ROOT/tests/golden/minimal/expected" "$LIVE" > /dev/null; then pass "apply/live-files-written"; else fail "apply/live-files-written"; diff -r "$ROOT/tests/golden/minimal/expected" "$LIVE" | sed 's/^/    /'; fi
+if [ "$(stat -c %a "$LIVE/manager.conf")" = 640 ]; then pass "apply/ami-secret-not-world-readable"; else fail "apply/ami-secret-not-world-readable"; fi
 if [ -f "$STATE/last_apply.json" ]; then pass "apply/report-written"; else fail "apply/report-written"; fi
 
 # 4b. same config again: unchanged, nothing reloaded.
@@ -149,6 +152,7 @@ if [ -f "$STATE/last_apply.json" ]; then pass "apply/report-written"; else fail 
 apply apply
 check_status unchanged unchanged
 if ! grep -q reload "$FAKE_AST_LOG"; then pass "apply/unchanged-no-reload"; else fail "apply/unchanged-no-reload"; fi
+[ "$(sed -n 's/^secret = //p' "$LIVE/manager.conf")" = "$secret" ] && pass "apply/ami-secret-kept" || fail "apply/ami-secret-kept"
 
 # 4c. change network settings: only affected modules reloaded.
 use_case nat

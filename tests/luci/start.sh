@@ -27,5 +27,10 @@ asterisk
 (cd /etc/uci-defaults && for f in *; do [ "$f" = 90-yunapbx ] || sh "./$f" >/dev/null 2>&1; done)
 ucode /usr/local/bin/fake-system.uc &
 rpcd &
+# yunapbx-live (a procd instance of /etc/init.d/yunapbx) and a parked call
+# for Status -> Telephony.
+/usr/libexec/yunapbx/yunapbx-live &
+(i=0; until asterisk -rx 'core waitfullybooted' 2>/dev/null | grep -q booted || [ $i -gt 30 ]; do i=$((i+1)); sleep 1; done
+ asterisk -rx 'channel originate Local/70@yuna-int application Wait 86400' >/dev/null 2>&1) &
 sleep 1
 uhttpd -f -h /www -r OpenWrt -x /cgi-bin -u /ubus -t 60 -T 30 -p 0.0.0.0:80

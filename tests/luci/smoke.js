@@ -152,6 +152,30 @@ const MODALS = [
 		pageErrors.forEach((e) => console.log(`    ${e}`));
 	}
 
+	// Status -> Telephony (yunapbx-live): the parked call start-luci made,
+	// phones and trunks; and the card on Status -> Overview.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/status/telephony`);
+		await page.waitForLoadState('networkidle');
+		// The call is parked again after each timeout, in the next free space.
+		const parked = await page.waitForSelector('#yunapbx-telephony td:text-matches("^7[1-9]$")', { timeout: 15000 }).catch(() => null);
+		const parkedState = await page.$('#yunapbx-telephony td:has-text("Parked")');
+		const phones = await page.$$eval('#yunapbx-telephony h3', (n) => n.map((x) => x.innerText));
+		const warning = await page.$('#yunapbx-telephony .alert-message');
+		if (outDir)
+			await page.screenshot({ path: `${outDir}/telephony.png`, fullPage: true });
+		await page.goto(`${base}/cgi-bin/luci/admin/status/overview`);
+		await page.waitForLoadState('networkidle');
+		const card = await page.waitForSelector('a[href$="admin/status/telephony"]', { timeout: 10000 }).catch(() => null);
+		if (outDir)
+			await page.screenshot({ path: `${outDir}/status-overview.png`, fullPage: true });
+		const pageErrors = errors.splice(0);
+		const ok = !!parked && !!parkedState && !warning && phones.includes('Phones') && phones.includes('Parked calls') && !!card && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/telephony (parked call ${parked ? 'shown' : 'missing'}, state ${parkedState ? 'parked' : 'wrong'}, sections: ${phones.join(', ')}, ${warning ? 'not connected' : 'connected'}, overview card ${card ? 'shown' : 'missing'})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	// Softphone set-up: account details and a QR code from qrencode.
 	{
 		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);

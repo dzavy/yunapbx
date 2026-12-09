@@ -40,6 +40,8 @@ until rx 'core waitfullybooted' | grep -q 'fully booted'; do
 	sleep 1
 done
 rx 'core show version' | grep -q '^Asterisk' && pass "asterisk running" || { fail "asterisk running"; logread | tail -50; exit 1; }
+# What procd runs as an instance of /etc/init.d/yunapbx.
+/usr/libexec/yunapbx/yunapbx-live 2> /tmp/yunapbx-live.log &
 
 out=$(rx 'pjsip show transports')
 echo "$out" | grep -q '0.0.0.0:5060' && pass "pjsip transport on 5060" || fail "pjsip transport on 5060" "$out"
@@ -48,7 +50,9 @@ out=$(rx 'dialplan show yuna-reject')
 echo "$out" | grep -q 'Hangup(21)' && pass "dialplan loaded" || fail "dialplan loaded" "$out"
 
 out=$(rx 'manager show settings')
-echo "$out" | grep -Eiq 'Manager \(AMI\): +No' && pass "AMI disabled" || fail "AMI disabled" "$out"
+users=$(rx 'manager show users' | grep -E '^ *[a-z0-9_][a-z0-9_-]* *$' | grep -vx ' *username *' | tr -d ' ')
+echo "$out" | grep -Eq 'TCP Bindaddress: +127\.0\.0\.1:5038' && [ "$users" = yunapbx-live ] \
+	&& pass "AMI only on localhost, only the yunapbx-live user" || fail "AMI only on localhost, only the yunapbx-live user" "$out; users: $users"
 
 out=$(rx 'rtp show settings')
 echo "$out" | grep -q '10000' && pass "rtp range applied" || fail "rtp range applied" "$out"
