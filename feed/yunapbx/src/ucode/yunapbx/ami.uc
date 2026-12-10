@@ -69,9 +69,11 @@ export function reader() {
 // Collects the answer to one list action. add(msg) returns true once the
 // list is complete; items holds its events (without the final one).
 export function collector() {
-	let c = { items: [], done: false, error: null };
+	let c = { items: [], done: false, error: null, response: null };
 	c.add = function(msg) {
 		if (msg.Response != null) {
+			// The answer itself: all there is for single-response actions.
+			c.response = msg;
 			if (msg.Response == 'Error') {
 				// "No active conferences." and the like: an empty list.
 				c.error = msg.Message;

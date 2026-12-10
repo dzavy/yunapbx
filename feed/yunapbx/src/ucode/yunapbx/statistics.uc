@@ -5,8 +5,8 @@
 // samples the yunapbx-live snapshot (dashboard.uc) and prints the lines
 // putval() returns. They land in collectd as plugin "yunapbx"; the plugin
 // instance groups the graphs (calls, phones, trunk-<name>,
-// ringgroup-<name>, conferences). gauge: a value now; derive: a counter,
-// graphed as a rate.
+// ringgroup-<name>, conferences). gauge: a value now; percent: capacity
+// in use; derive: a counter, graphed as a rate.
 'use strict';
 
 export const PLUGIN = 'yunapbx';
@@ -53,6 +53,12 @@ export function putval(host, interval, snap) {
 		put(inst, 'derive', 'outbound', count.outbound);
 		if (t.mode == 'register')
 			put(inst, 'gauge', 'registered', t.registration == 'Registered' ? 1 : 0);
+		// With a capacity (max_calls, or a GSM modem's one call).
+		if (t.usage != null)
+			put(inst, 'percent', 'usage', t.usage);
+		// GSM signal in dBm (negative; a gauge takes any value).
+		if (t.gsm?.rssi != null)
+			put(inst, 'gauge', 'rssi', t.gsm.dbm);
 	}
 
 	for (let name, q in (snap.queues ?? {})) {

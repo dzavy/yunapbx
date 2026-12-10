@@ -87,6 +87,9 @@ expect "live status parses real output" "$live" "true true Registered"
 # --- dashboard (yunapbx-live over AMI) ----------------------------------------------
 live_expect "dashboard: connected, phones idle" "s.connected + ' ' + s.phones.alice.state + ' ' + s.phones.bob.state" "true idle idle"
 live_expect "dashboard: trunk registration" "s.trunks.prov.registration" Registered
+live_expect "dashboard: phone address and software" "s.phones.alice.contacts[0].address + ' ' + (index(s.phones.alice.contacts[0].user_agent, 'Asterisk PBX') == 0)" "127.0.0.3:5070 true"
+live_expect "dashboard: Asterisk version, start time, today's counters" "(s.pbx.version != null) + ' ' + (s.pbx.started > 0) + ' ' + (s.today?.date != null)" "true true true"
+live_expect "dashboard: GSM modem shown (none plugged in)" "s.trunks.gsm.gsm.state + ' ' + s.trunks.gsm.capacity" "Not connected 1"
 pset bob_mode ignore
 peer "channel originate Local/202@t-alice application Wait 20" >/dev/null
 live_expect "dashboard: alice rings bob" "join(',', map(s.calls, (c) => c.from.id + '>' + c.to.id + ':' + c.state)) + ' ' + s.phones.bob.state" "alice>bob:ringing ringing"
@@ -196,6 +199,21 @@ reset
 st=$(call bob 112)
 expect "emergency number reaches the trunk" "$(pget prov_exten)" 112
 
+# Capacity: the provider carries one call; a second one goes on to the
+# route's next trunks (the GSM modems, missing here), not to the provider.
+uci set yunapbx.prov.max_calls=1 && uci commit yunapbx && yunapbx-gen apply >/dev/null
+reset
+pset prov_hold 20
+peer "channel originate Local/0601234567@t-alice application Wait 20" >/dev/null
+live_expect "dashboard: trunk capacity in use" "s.trunks.prov.calls + '/' + s.trunks.prov.capacity + ' ' + s.trunks.prov.usage + '%'" "1/1 100%"
+peer "database del test prov_exten" >/dev/null
+st=$(call bob 0601234568)
+if [ "$st" != ANSWER ] && [ -z "$(pget prov_exten)" ]; then pass "full trunk skipped"; else fail "full trunk skipped (status $st, provider got '$(pget prov_exten)')" "$(pbx 'group show channels')"; fi
+peer "channel request hangup all" >/dev/null
+uci delete yunapbx.prov.max_calls && uci commit yunapbx && yunapbx-gen apply >/dev/null
+live_expect "dashboard: no capacity, no usage" "s.trunks.prov.capacity + ' ' + s.trunks.prov.usage" "null null"
+reset
+
 # --- inbound from the trunk ---------------------------------------------------------
 reset
 pset cid +420601234567
@@ -217,6 +235,7 @@ expect "unknown DID goes to the trunk destination (bob)" "$(pget bob_cid)" 06012
 reset
 call alice '*72202' >/dev/null
 expect "forward stored in AstDB" "$(pbx 'database get YUNA/cfu 201' | sed -n 's/^Value: //p')" 202
+live_expect "dashboard: forwarding shown" "s.phones.alice.forward?.always" 202
 pset cid 0601234567
 st=$(call prov 420222333201)
 expect "call to alice forwarded to bob" "$(pget bob_cid)" 0601234567
@@ -225,6 +244,7 @@ pbx 'database show YUNA' | grep -q cfu && fail "forward cleared" || pass "forwar
 
 reset
 call bob '*78' >/dev/null
+live_expect "dashboard: do not disturb shown" "s.phones.bob.dnd" true
 st=$(call alice 202)
 expect "DND: caller gets busy" "$st" BUSY
 call bob '*79' >/dev/null

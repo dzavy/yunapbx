@@ -162,6 +162,15 @@ const MODALS = [
 		const parkedState = await page.$('#yunapbx-telephony td:has-text("Parked")');
 		const phones = await page.$$eval('#yunapbx-telephony h3', (n) => n.map((x) => x.innerText));
 		const warning = await page.$('#yunapbx-telephony .alert-message');
+		// GSM modem section, capacity of the backup trunk (max_calls 2).
+		const gsm = await page.$('#yunapbx-telephony h3:text-is("GSM modems")');
+		const capacity = await page.$('#yunapbx-telephony td:has-text("0 / 2 (0 %)")');
+		// The phone list is folded; unfolded, it stays so across refreshes.
+		const foldedFirst = await page.$eval('#yunapbx-telephony details', (d) => !d.open).catch(() => false);
+		await page.click('#yunapbx-telephony details summary');
+		await page.waitForTimeout(4500);
+		const stillOpen = await page.$eval('#yunapbx-telephony details', (d) => d.open).catch(() => false);
+		const phoneRows = await page.$$('#yunapbx-telephony details tr.tr:not(.table-titles)');
 		if (outDir)
 			await page.screenshot({ path: `${outDir}/telephony.png`, fullPage: true });
 		await page.goto(`${base}/cgi-bin/luci/admin/status/overview`);
@@ -170,9 +179,10 @@ const MODALS = [
 		if (outDir)
 			await page.screenshot({ path: `${outDir}/status-overview.png`, fullPage: true });
 		const pageErrors = errors.splice(0);
-		const ok = !!parked && !!parkedState && !warning && phones.includes('Phones') && phones.includes('Parked calls') && !!card && !pageErrors.length;
+		const ok = !!parked && !!parkedState && !warning && phones.includes('Phones') && phones.includes('Parked calls') && !!card &&
+			!!gsm && !!capacity && foldedFirst && stillOpen && phoneRows.length > 0 && !pageErrors.length;
 		if (!ok) failed++;
-		console.log(`${ok ? 'PASS' : 'FAIL'} luci/telephony (parked call ${parked ? 'shown' : 'missing'}, state ${parkedState ? 'parked' : 'wrong'}, sections: ${phones.join(', ')}, ${warning ? 'not connected' : 'connected'}, overview card ${card ? 'shown' : 'missing'})`);
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/telephony (parked call ${parked ? 'shown' : 'missing'}, state ${parkedState ? 'parked' : 'wrong'}, sections: ${phones.join(', ')}, ${warning ? 'not connected' : 'connected'}, overview card ${card ? 'shown' : 'missing'}, GSM ${gsm ? 'shown' : 'missing'}, capacity ${capacity ? 'shown' : 'missing'}, phones ${foldedFirst ? 'folded' : 'unfolded'} then ${stillOpen ? 'kept open' : 'closed again'} with ${phoneRows.length} rows)`);
 		pageErrors.forEach((e) => console.log(`    ${e}`));
 	}
 

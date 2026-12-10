@@ -26,17 +26,33 @@ is(length(chunked), length(all), 'same messages when read in small pieces');
 is(all[0].ActionID, 'login', 'banner dropped, login answer first');
 ok(length(all) > 40, `${length(all)} messages`);
 
-let lists = {}, complete = 0;
-for (let q in dashboard.QUERIES) {
+// The configuration the captures were made with.
+let tmp = `/tmp/yunapbx-dash-${time()}`;
+fs.mkdir(tmp);
+fs.writefile(`${tmp}/yunapbx`, fs.readfile(`${ROOT}/tests/integration/e2e.uci`));
+let m = model({ confdir: tmp, modules: 'recording,dongle' });
+system(`rm -rf '${tmp}'`);
+ok(m != null, 'integration configuration is valid');
+
+// What yunapbx-live asks, answered from the captures: ami-busy.txt
+// (calls up) and ami-extra.txt (contacts, AstDB, Asterisk status, the
+// provider trunk's endpoint, the two GSM modems, not connected).
+let extra = ami.reader()(replace(fs.readfile(`${ROOT}/tests/unit/fixtures/ami-extra.txt`), /\n/g, '\r\n'));
+let lists = {}, complete = 0, qs = dashboard.queries(m);
+is(map(qs, (q) => q[0]), [ 'channels', 'queues', 'rooms', 'parked', 'hints', 'registrations', 'contacts', 'db', 'core', 'settings',
+	'endpoint:prov', 'dongles' ], 'queries: lists, Asterisk, each SIP trunk, the modems');
+is(qs[7][2], { Family: 'YUNA' }, 'AstDB family of DND and forwarding');
+for (let q in qs) {
 	let c = ami.collector();
-	for (let msg in all)
+	for (let msg in [ ...all, ...extra ])
 		if (msg.ActionID == `cap-${q[1]}` && c.add(msg))
 			break;
 	complete += c.done;
-	lists[q[0]] = c.items;
+	lists[q[0]] = q[3] ? [ c.response ] : c.items;
 }
-is(complete, length(dashboard.QUERIES), 'every list complete');
+is(complete, length(qs), 'every answer complete');
 is(length(lists.channels), 11, 'channels listed');
+is(lists.core[0].CoreStartupDate != null, true, 'single response kept');
 
 let empty = ami.collector();
 ok(empty.add({ Response: 'Error', ActionID: 'x', Message: 'No active conferences.' }) && !length(empty.items), 'error answer = empty list');
@@ -51,14 +67,8 @@ ok(!dashboard.interesting({ Event: 'CoreShowChannel', ActionID: 'q1' }), 'answer
 ok(!dashboard.interesting({ Event: 'VarSet' }), 'noise does not');
 
 // --- snapshot ---
-let tmp = `/tmp/yunapbx-dash-${time()}`;
-fs.mkdir(tmp);
-fs.writefile(`${tmp}/yunapbx`, fs.readfile(`${ROOT}/tests/integration/e2e.uci`));
-let m = model({ confdir: tmp, modules: 'recording,dongle' });
-system(`rm -rf '${tmp}'`);
-ok(m != null, 'integration configuration is valid');
 
-let s = dashboard.build(m, lists, 1000);
+let s = dashboard.build(m, lists, 1796895600);
 let calls = {};
 for (let c in s.calls)
 	calls[c.state] = c;
@@ -77,6 +87,42 @@ let q = s.queues.sales;
 is([ q.number, q.waiting, length(q.members), q.callers[0].number, q.callers[0].name ], [ '600', 1, 2, '0601234567', null ], 'ring group');
 is(s.conferences.room.members, 1, 'conference members');
 is([ length(s.parked), s.parked[0].space, s.parked[0].name ], [ 1, '294', 'Carol' ], 'parked calls');
+
+// Phone details: registration, DND and forwarding (AstDB).
+is(s.phones.alice.contacts, [ { address: '127.0.0.3:5070', user_agent: 'Asterisk PBX 23.1.0', status: 'reachable', rtt: 0.8, expires: 63 } ],
+	'alice: address, phone software, round trip, registration time left');
+is([ s.phones.bob.contacts[0].status, s.phones.bob.contacts[0].rtt, s.phones.bob.dnd, s.phones.bob.forward ], [ null, null, true, null ],
+	'bob: not qualified, do not disturb');
+is([ s.phones.alice.dnd, s.phones.alice.forward ], [ false, { always: '0601234567' } ], 'alice forwards all calls');
+is(s.phones.carol.contacts[0].address, '127.0.0.3:5071', 'carol over TLS');
+
+// Trunks: health of SIP trunks, the GSM modems, capacity.
+is([ s.trunks.prov.status, s.trunks.prov.rtt, s.trunks.prov.capacity, s.trunks.prov.usage ], [ 'reachable', 1.3, null, null ],
+	'provider reachable, no capacity set');
+is([ s.trunks.gsm.capacity, s.trunks.gsm.usage, s.trunks.gsm.gsm.state, s.trunks.gsm.gsm.signal, s.trunks.gsm.gsm.rssi, s.trunks.gsm.gsm.operator ],
+	[ 1, 0, 'Not connected', 0, null, null ], 'GSM modem not connected: no signal, no operator');
+let prov = filter(m.trunk, (t) => t['.name'] == 'prov')[0];
+prov.max_calls = 3;
+let full = dashboard.build(m, lists, 0).trunks.prov;
+is([ full.capacity, full.usage ], [ 3, 67 ], 'two calls of three: 67 %');
+prov.max_calls = null;
+let modem = { ...lists, dongles: [ {
+	Event: 'DongleDeviceEntry', Device: 'gsm', State: 'Free', RSSI: '17, -79 dBm', ProviderName: 'T-Mobile CZ',
+	Mode: 'WCDMA', Submode: 'HSDPA', GSMRegistrationStatus: 'Registered, home network', Voice: 'Yes', SMS: 'Yes',
+	Manufacturer: 'huawei', Model: 'E1550', SubscriberNumber: 'Unknown',
+} ] };
+is(dashboard.build(m, modem, 0).trunks.gsm.gsm, {
+	state: 'Free', registration: 'Registered, home network', operator: 'T-Mobile CZ', mode: 'WCDMA', submode: 'HSDPA',
+	rssi: 17, dbm: -79, signal: 3, voice: true, sms: true, manufacturer: 'huawei', model: 'E1550', number: null,
+}, 'GSM modem: operator, network, signal 17 = -79 dBm = 3 bars');
+for (let r in [ [ '1, -111 dBm', 0 ], [ '9, -95 dBm', 1 ], [ '14, -85 dBm', 2 ], [ '31, >= -51 dBm', 4 ], [ '99, unknown', 0 ] ]) {
+	modem.dongles[0].RSSI = r[0];
+	is(dashboard.build(m, modem, 0).trunks.gsm.gsm.signal, r[1], `RSSI ${r[0]}: ${r[1]} bars`);
+}
+
+// Asterisk itself.
+is([ s.pbx.version, s.pbx.processed, s.pbx.reloaded - s.pbx.started ], [ '23.1.0', 14, 24 ], 'version, calls handled, last reload');
+is(localtime(s.pbx.started).hour, 9, 'start time is local time');
 
 let idle = dashboard.build(m, {}, 1000);
 is([ length(idle.calls), idle.phones.alice.state, length(idle.parked) ], [ 0, 'offline', 0 ], 'no data: nothing up, phones offline');
@@ -124,6 +170,11 @@ is([ val['phones/gauge-online'], val['phones/gauge-busy'] ], [ 3, 3 ], 'phones')
 is([ val['trunk-prov/gauge-calls'], val['trunk-prov/derive-inbound'], val['trunk-prov/derive-outbound'], val['trunk-prov/gauge-registered'] ],
 	[ 2, 1, 2, 1 ], 'register-mode trunk');
 ok(val['trunk-gsm/gauge-calls'] == 0 && !('trunk-gsm/gauge-registered' in val), 'dongle trunk: no registration');
+is([ val['trunk-gsm/percent-usage'], 'trunk-gsm/gauge-rssi' in val, 'trunk-prov/percent-usage' in val ], [ 0, false, false ],
+	'capacity in use of a GSM modem, no signal while not connected; no capacity, no usage');
+modem.dongles[0].RSSI = '17, -79 dBm';
+ok('PUTVAL "pbx/yunapbx-trunk-gsm/gauge-rssi" interval=30 N:-79' in statistics.putval('pbx', 30, { ...dashboard.build(m, modem, 0), connected: true }),
+	'signal of a connected modem in dBm');
 is([ val['ringgroup-sales/gauge-waiting'], 'ringgroup-sales/derive-completed' in val ], [ 1, true ], 'ring group');
 is(val['conferences/gauge-participants'], 1, 'conferences');
 is(statistics.putval('pbx', 30, { connected: false }), [], 'nothing while yunapbx-live is not connected');

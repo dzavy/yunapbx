@@ -42,6 +42,16 @@ return baseclass.extend({
 			[ _('Callers waiting'), String(waiting) ],
 			[ _('Parked calls'), String(s.parked.length) ]
 		];
+		if (s.today)
+			rows.push([ _('Calls today'), _('%d (%d not answered)').format(
+				s.today.inbound + s.today.outbound + s.today.internal, s.today.unanswered) ]);
+		// GSM modems: signal, or what is wrong.
+		values(s.trunks).forEach(function(t) {
+			if (t.gsm)
+				rows.push([ t.label, (t.gsm.dbm != null)
+					? '%s, %d dBm (%d/4)'.format(t.gsm.operator || t.gsm.state || '-', t.gsm.dbm, t.gsm.signal)
+					: (t.gsm.state || '-') ]);
+		});
 		return E('div', {}, [
 			E('table', { 'class': 'table' }, rows.map(function(r) {
 				return E('tr', { 'class': 'tr' }, [

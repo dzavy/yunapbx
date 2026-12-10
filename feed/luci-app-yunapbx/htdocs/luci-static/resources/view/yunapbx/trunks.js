@@ -252,6 +252,11 @@ return view.extend({
 		o.depends('mode', 'register');
 		o.modalonly = true;
 
+		o = sip(s.taboption('advanced', form.Value, 'max_calls', _('Maximum simultaneous calls'),
+			_('Channels the provider allows, incoming and outgoing together. When they are all in use, outgoing calls go to the next trunk of the route. Empty: no limit.')));
+		o.datatype = 'range(1,999)';
+		o.modalonly = true;
+
 		o = sip(s.taboption('advanced', form.Value, 'qualify', _('Keep-alive interval'), _('Seconds; 0 disables.')));
 		o.datatype = 'range(0,3600)';
 		o.placeholder = '60';

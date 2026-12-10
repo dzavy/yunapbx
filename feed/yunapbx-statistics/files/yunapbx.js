@@ -88,6 +88,24 @@ function trunk(name) {
 			},
 		},
 	}, {
+		title: `%H: Trunk ${name}: capacity in use`,
+		vlabel: '%',
+		number_format: '%5.0lf',
+		y_min: '0',
+		y_max: '100',
+		data: {
+			instances: { percent: [ 'usage' ] },
+			options: { percent_usage: { title: 'In use', color: 'ff8000' } },
+		},
+	}, {
+		title: `%H: Trunk ${name}: GSM signal`,
+		vlabel: 'dBm',
+		number_format: '%5.0lf',
+		data: {
+			instances: { gauge: [ 'rssi' ] },
+			options: { gauge_rssi: { title: 'Signal', color: '00a000', noarea: true } },
+		},
+	}, {
 		title: `%H: Trunk ${name}: registration`,
 		vlabel: 'Registered',
 		number_format: '%5.0lf',
@@ -160,10 +178,14 @@ return baseclass.extend({
 		if (inst == 'conferences')
 			return conferences();
 		if ((m = inst.match(/^trunk-(.+)$/)) != null) {
-			const graphs = trunk(m[1]);
-			// Only register-mode trunks have a registration.
-			return graph.dataInstances(host, plugin, plugin_instance, 'gauge').indexOf('registered') >= 0
-				? graphs : graphs.slice(0, 2);
+			// Only the graphs this trunk has values for: capacity (with a
+			// limit), signal (GSM modems), registration (register mode).
+			const has = (type, name) => graph.dataInstances(host, plugin, plugin_instance, type).indexOf(name) >= 0;
+			const g = trunk(m[1]);
+			return [ g[0], g[1],
+				...(has('percent', 'usage') ? [ g[2] ] : []),
+				...(has('gauge', 'rssi') ? [ g[3] ] : []),
+				...(has('gauge', 'registered') ? [ g[4] ] : []) ];
 		}
 		if ((m = inst.match(/^ringgroup-(.+)$/)) != null)
 			return ringgroup(m[1]);
