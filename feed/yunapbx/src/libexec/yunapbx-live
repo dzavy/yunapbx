@@ -1,0 +1,209 @@
+#!/usr/bin/ucode -S
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// yunapbx-live: real-time PBX state for Status -> Telephony.
+//
+// Keeps one AMI connection to Asterisk (localhost, the yunapbx-live user of
+// the generated manager.conf). Events only mark the state as stale; the
+// list queries of dashboard.uc then run again, at most once a second. The
+// last snapshot is served on ubus:
+//   ubus call yunapbx.live snapshot
+// The snapshot also counts finished calls (totals), sampled by
+// yunapbx-statistics for the graphs.
+// Runs as a procd instance of /etc/init.d/yunapbx; reconnects on its own
+// when Asterisk restarts.
+'use strict';
+
+import * as fs from 'fs';
+import * as socket from 'socket';
+import * as uloop from 'uloop';
+import * as ubus from 'ubus';
+import * as ami from 'yunapbx.ami';
+import * as dashboard from 'yunapbx.dashboard';
+import { model as load_model } from 'yunapbx.apply';
+
+const MANAGER_CONF = getenv('YUNAPBX_MANAGER_CONF') ?? '/var/etc/yunapbx/manager.conf';
+const MIN_INTERVAL = 1000;   // ms between two rounds of queries
+const QUERY_TIMEOUT = 10000; // ms before a round of queries is given up
+const MODEL_MAX_AGE = 60;    // s; also reloaded after every Reload event
+
+let state = {
+	sock: null, handle: null, read: null,
+	logged_in: false,
+	round: null,           // { pending: { id: [ key, collector ] }, timer }
+	stale: true, refresh_timer: null, last_round: 0,
+	retry: 1000, seq: 0,
+	model: null, model_time: 0,
+	snapshot: { connected: false, time: time() },
+	// Call counters since the daemon started (dashboard.tally).
+	totals: { inbound: 0, outbound: 0, internal: 0, answered: 0, unanswered: 0, trunk: {}, since: time() },
+	active: {},
+};
+
+// Defined last; disconnect() schedules it (ucode resolves names at compile
+// time, so a function cannot call one declared after it).
+let connect;
+
+function log(msg) {
+	warn(`yunapbx-live: ${msg}\n`);
+}
+
+function now_ms() {
+	let t = clock(true);
+	return t[0] * 1000 + int(t[1] / 1000000);
+}
+
+function model() {
+	if (!state.model || time() - state.model_time > MODEL_MAX_AGE) {
+		try {
+			state.model = load_model() ?? state.model;
+		}
+		catch (e) {
+			log(`configuration: ${e.message}`);
+		}
+		state.model_time = time();
+	}
+	return state.model;
+}
+
+function send(text) {
+	return state.sock?.send(text) != null;
+}
+
+function disconnect(reason) {
+	if (state.sock)
+		log(`disconnected: ${reason}`);
+	state.handle?.delete();
+	state.sock?.close();
+	state.round?.timer.cancel();
+	state.refresh_timer?.cancel();
+	state.sock = state.handle = state.round = state.refresh_timer = null;
+	state.logged_in = false;
+	state.snapshot = { connected: false, time: time(), error: reason };
+	uloop.timer(state.retry, connect);
+	state.retry = min(state.retry * 2, 5000);
+}
+
+function query() {
+	state.refresh_timer = null;
+	if (!state.logged_in || state.round)
+		return;
+	state.stale = false;
+	state.last_round = now_ms();
+	let pending = {};
+	for (let q in dashboard.QUERIES) {
+		let id = `q${++state.seq}`;
+		pending[id] = [ q[0], ami.collector() ];
+		if (!send(ami.action(q[1], id)))
+			return disconnect('send failed');
+	}
+	state.round = {
+		pending: pending,
+		timer: uloop.timer(QUERY_TIMEOUT, () => disconnect('no answer to queries')),
+	};
+}
+
+// A new round once the last one is at least MIN_INTERVAL old.
+function schedule() {
+	if (state.round || state.refresh_timer)
+		return;
+	let wait = max(0, state.last_round + MIN_INTERVAL - now_ms());
+	state.refresh_timer = uloop.timer(wait, query);
+}
+
+function finish_round() {
+	let lists = {};
+	for (let id, p in state.round.pending)
+		lists[p[0]] = p[1].items;
+	state.round.timer.cancel();
+	state.round = null;
+	let m = model();
+	if (m) {
+		let s = dashboard.build(m, lists, time());
+		s.connected = true;
+		s.totals = dashboard.tally(state.totals, state.active, s.calls);
+		state.snapshot = s;
+	}
+	if (state.stale)
+		schedule();
+}
+
+function on_message(msg) {
+	if (!state.logged_in) {
+		if (msg.ActionID == 'login') {
+			if (msg.Response != 'Success')
+				return disconnect(`login: ${msg.Message ?? 'refused'}`);
+			log('connected');
+			state.logged_in = true;
+			state.retry = 1000;
+			state.model = null;
+			query();
+		}
+		return;
+	}
+	let p = state.round?.pending[msg.ActionID];
+	if (p) {
+		if (p[1].add(msg) && length(filter(values(state.round.pending), (x) => !x[1].done)) == 0)
+			finish_round();
+		return;
+	}
+	if (msg.Event == 'Reload')
+		state.model = null;
+	if (dashboard.interesting(msg)) {
+		state.stale = true;
+		schedule();
+	}
+}
+
+function on_readable() {
+	let data = state.sock.recv(65536);
+	if (data == null)
+		return disconnect(`read: ${socket.error()}`);
+	if (data == '')
+		return disconnect('closed by Asterisk');
+	for (let msg in state.read(data)) {
+		try {
+			on_message(msg);
+		}
+		catch (e) {
+			log(`${e.message} (handling ${msg.Event ?? msg.Response})\n${e.stacktrace?.[0]?.context ?? ''}`);
+		}
+		if (!state.sock)   // disconnected while handling
+			return;
+	}
+}
+
+connect = function() {
+	let secret = ami.read_secret(fs.readfile(MANAGER_CONF));
+	if (!secret) {
+		state.snapshot = { connected: false, time: time(), error: 'AMI is not configured (run yunapbx-gen apply)' };
+		uloop.timer(5000, connect);
+		return;
+	}
+	let s = socket.connect('127.0.0.1', `${ami.PORT}`, { socktype: socket.SOCK_STREAM }, 3000);
+	if (!s) {
+		state.snapshot = { connected: false, time: time(), error: 'Asterisk is not running' };
+		uloop.timer(state.retry, connect);
+		state.retry = min(state.retry * 2, 5000);
+		return;
+	}
+	state.sock = s;
+	state.read = ami.reader();
+	state.handle = uloop.handle(s, on_readable, uloop.ULOOP_READ);
+	send(ami.action('Login', 'login', { Username: ami.USER, Secret: secret, Events: 'on' }));
+};
+
+uloop.init();
+let conn = ubus.connect();
+if (!conn)
+	die('Unable to connect to ubus');
+conn.publish('yunapbx.live', {
+	snapshot: {
+		call: (req) => state.snapshot,
+		// ucode rejects undeclared arguments, and uhttpd (LuCI) adds the
+		// session to every call.
+		args: { ubus_rpc_session: '' },
+	},
+});
+connect();
+uloop.run();

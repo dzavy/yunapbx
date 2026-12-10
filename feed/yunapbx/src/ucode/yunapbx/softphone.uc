@@ -4,7 +4,8 @@
 // (spec 4.1, phones: "show credentials"). There is no common QR format for
 // SIP accounts; two are offered:
 //   wave  Grandstream Wave's XML account configuration
-//   uri   sip:<user>:<password>@<server>:<port>, read by several apps
+//   uri   sip:<user>:<password>@<server>:<port>[;transport=tls], read by
+//         several apps
 'use strict';
 
 import { run, shell_quote } from 'yunapbx.util';
@@ -25,7 +26,8 @@ function valid_host(h) {
 export function qr_text(acc, format) {
 	let server = (index(acc.server, ':') >= 0) ? `[${acc.server}]` : acc.server;
 	if (format == 'uri')
-		return `sip:${acc.username}:${acc.password}@${server}:${acc.port}`;
+		return `sip:${acc.username}:${acc.password}@${server}:${acc.port}` +
+			(acc.transport == 'tls' ? ';transport=tls' : '');
 	return join('', [
 		'<?xml version="1.0" encoding="utf-8"?><AccountConfig version="1"><Account>',
 		`<RegisterServer>${xml(server)}:${acc.port}</RegisterServer>`,
@@ -60,8 +62,10 @@ export function credentials(m, name, host, format, qrencode) {
 	let acc = {
 		name: ph.name,
 		server: host,
-		port: m.sip.sip_port,
-		transport: 'udp',
+		// Wave's XML has no documented transport field: LuCI shows the
+		// transport next to the code, to be set in the app by hand.
+		port: (ph.transport == 'tls') ? m.sip.sip_tls_port : m.sip.sip_port,
+		transport: ph.transport ?? 'udp',
 		username: ph.number,
 		password: ph.secret,
 		format: format,

@@ -1,0 +1,12 @@
+# SIP over TLS: pick up a certificate OpenWrt's acme package has just
+# issued or renewed. Apply copies the files again when their content
+# changed (pjsip.conf then names the new copies) and restarts Asterisk once
+# no calls are active; for any other certificate it changes nothing.
+# hotplug-call sources this in a subshell: exit only ends this script.
+case "$ACTION" in
+	issued|renewed) ;;
+	*) exit 0 ;;
+esac
+[ -n "$(uci -q get yunapbx.sip.sip_tls_port)" ] || exit 0
+status=$(/usr/sbin/yunapbx-gen apply 2>/dev/null | jsonfilter -e '@.status' 2>/dev/null)
+logger -t yunapbx "ACME certificate $ACTION: apply ${status:-failed}"

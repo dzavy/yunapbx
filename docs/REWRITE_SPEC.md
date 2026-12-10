@@ -52,6 +52,7 @@ The backend is usable without LuCI: edit `/etc/config/yunapbx` with `uci` and ru
 Optional modules are separate packages, so the base stays small:
 
 - `yunapbx-dongle`: chan_dongle support and SMS.
+- `yunapbx-statistics`: graphs over time in luci-app-statistics (§4.5).
 - `yunapbx-recording`: call recording with MixMonitor, per phone (`record`: in, out or both). Recordings are WAV files in `<storage>/recordings/YYYY/MM/DD/`, never in RAM or flash; a nightly cron job deletes them after `recording.keep_days` (default 90). They are played from the call history.
 
 Each optional package installs a marker file in `/usr/share/yunapbx/modules/`; the generator renders a module's configuration only when its marker is present, and validation warns about settings for a module that is not installed.
@@ -111,8 +112,10 @@ LuCI view (JS) ──uci set/commit──▶ /etc/config/yunapbx
 | Generated file | Contents |
 |---|---|
 | `pjsip.conf` | transport(s), phone endpoints/auths/aors, trunk registrations/endpoints/identify |
+| `tls-<hash>.crt`, `tls-<hash>.key` | copies of the TLS certificate and key (§3.3), 0640 root:asterisk |
 | `rtp.conf` | RTP port range |
-| `manager.conf` | AMI: disabled until needed; bound to localhost when enabled |
+| `manager.conf` | AMI for `yunapbx-live` (§4.4): localhost only, one user `yunapbx-live` with a random secret (kept across applies, shown masked in LuCI), read `call,agent,system`, write `call,reporting`; 0640 root:asterisk |
+| `logger.conf` | notices, warnings, errors and security events to syslog (`local0`): `logread`, LuCI's System Log and OpenWrt's remote syslog setting. No log files in RAM; `queue_log` off. |
 | `extensions.conf` | full dialplan (§5) |
 | `voicemail.conf` | mailboxes, email settings |
 | `musiconhold.conf` | MOH classes |
@@ -184,6 +187,8 @@ config settings 'settings'
 config sip 'sip'
     option sip_port            '5060'
     option sip_tls_port        ''                 # empty = TLS off
+    option tls_cert            ''                 # existing PEM certificate, e.g. from ACME
+    option tls_key             ''                 # its PEM private key
     option rtp_start           '10000'
     option rtp_end             '10200'
     option external_address    ''                 # only when the router itself is behind another NAT
@@ -206,6 +211,8 @@ config voicemail 'voicemail'
 - **Reachability from the internet** is a firewall decision. The SIP settings page links to Network → Firewall; YunaPBX never creates firewall rules.
 - **Regeneration:** configuration is regenerated on interface events and on commits of the `firewall` config.
 
+**SIP over TLS.** Setting `sip_tls_port`, `tls_cert` and `tls_key` adds a TLS transport (TLS 1.2). The certificate and key must already be on the router (ACME, uploaded, …); obtaining and renewing them is out of scope. Asterisk runs as `asterisk` and usually can't read the key (ACME keeps it root-only), so apply copies both into the generated files under names that contain a hash of their content. A renewed certificate therefore changes `pjsip.conf`, and the reload rebuilds the transport (`allow_reload`). Renewals are expected to come from OpenWrt's ACME client (package `acme`; certificates in `/etc/ssl/acme/`): yunapbx installs `/etc/hotplug.d/acme/50-yunapbx`, which runs apply on its `issued` and `renewed` events. Apply changes nothing unless the copied files differ, and the hook does nothing while TLS is off. A replaced certificate also restarts Asterisk once no calls are active, because phones' existing TLS connections can't be used after the transport is rebuilt. Certificates from elsewhere need `yunapbx-gen apply` after each renewal. Unreadable or non-PEM files drop TLS and produce a warning. LuCI never shows the key. Phones and trunks choose `transport udp|tls`; `srtp` (SDES) requires TLS, because SDES sends keys in the signalling. PJSIP's endpoint `transport` only applies to requests the PBX sends, so a phone set to TLS could still register over UDP; SRTP then fails, because the PBX requires it.
+
 ### 3.4 Phones (legacy `Ext_SipPhones`)
 
 ```
@@ -214,7 +221,8 @@ config phone 'alice'
     option number       '201'
     option name         'Alice Smith'
     option secret       '<generated, ≥16 chars>'
-    option transport    'udp'          # udp | tcp | tls
+    option transport    'udp'          # udp | tls
+    option srtp         '0'            # SDES-SRTP, only with tls
     list   codec        'g722'
     list   codec        'alaw'
     option dtmf_mode    'rfc4733'      # rfc4733 | inband | info | auto
@@ -247,6 +255,8 @@ config trunk 'provider1'
     option host           'sip.example.com'
     option port           '5060'
     option outbound_proxy ''
+    option transport      'udp'          # udp | tls
+    option srtp           '0'            # SDES-SRTP, only with tls
     option username       ''
     option auth_user      ''             # if different from username
     option secret         ''
@@ -493,7 +503,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 **Storage of runtime state:**
 
 - Forward and DND state is runtime state, stored in **AstDB**, not UCI.
-- It survives reboot only if `astdb.sqlite3` lives on persistent storage. Every apply links `/var/lib/asterisk/astdb.sqlite3` (OpenWrt's `astdbdir` is `/var/lib/asterisk`), the voicemail spool and the call history directory into `<storage>`, moving anything recorded before the storage was available. If the storage directory is missing (disk not mounted), nothing is linked and LuCI shows a warning.
+- It survives reboot only if `astdb.sqlite3` lives on persistent storage. Every apply links `/var/lib/asterisk/astdb.sqlite3` (OpenWrt's `astdbdir` is `/var/lib/asterisk`) to `<storage>/db/` (a directory of its own that Asterisk can write, for SQLite's journal), the voicemail spool and the call history directory into `<storage>`, moving anything recorded before the storage was available. If the storage directory is missing (disk not mounted), nothing is linked and LuCI shows a warning.
 - LuCI shows this state on the phones page and lets the admin clear it, via rpcd → `asterisk -rx "database del …"`.
 
 ---
@@ -532,7 +542,7 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 13. **Settings:** global, SIP (ports, optional public address, detected local networks, links to Network → Interfaces / Firewall), SMTP (with a "send test email" button), voicemail and feature codes.
 14. **Diagnostics:**
     - view generated config files (read-only);
-    - Asterisk log tail;
+    - Asterisk log tail, from `logread` (Asterisk's lines only). This works with logd and with another syslog daemon's `logread` wrapper, such as syslog-ng's; nothing depends on logd;
     - "originate test call to phone X";
     - SIP debug toggle;
     - "revert generated config".
@@ -570,8 +580,54 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 **Implementation:**
 
 - Prefer **AMI** over `asterisk -rx` + text parsing where the output format is unstable. Use AMI if a ucode socket module is available on the target; `asterisk -rx` is acceptable for v1.
-- AMI is bound to `127.0.0.1` with a random secret generated at install.
+- AMI is bound to `127.0.0.1` with a random secret generated by the first apply; only `yunapbx-live` (§4.4) uses it.
 - The ACL file grants these methods, the `yunapbx` UCI config, and `cgi-io` upload/download only for the YunaPBX storage paths.
+
+### 4.4 Real-time state (`yunapbx-live`, Status → Telephony)
+
+- **Service:** `/usr/libexec/yunapbx/yunapbx-live`, a procd instance of `/etc/init.d/yunapbx`, written in ucode (`socket`, `uloop`, `ubus`).
+  - It keeps one AMI connection and reconnects by itself (1–5 s) when Asterisk restarts.
+  - AMI events (channels, queues, registrations, device state) only mark the state as stale. The list actions in `dashboard.uc` then run again, **at most once a second**: `CoreShowChannels`, `QueueStatus`, `ConfbridgeListRooms`, `ParkedCalls`, `ExtensionStateList` (the hints in `yuna-int`) and `PJSIPShowRegistrationsOutbound`.
+  - The last snapshot is served as ubus `yunapbx.live` `snapshot`. LuCI's read-only ACL can call it.
+- **Snapshot:**
+  - calls grouped by `Linkedid`, without Local channels: from, to (phone, trunk, ring group, conference, parking space, mailbox), state (talking, ringing, dialing, queue, conference, parked, voicemail, ivr…) and duration;
+  - phone state from the hints (idle, in use, busy, ringing, on hold, offline);
+  - trunk registration and the calls on each trunk;
+  - ring groups with members, waiting callers and answered/abandoned counts;
+  - conferences with participants;
+  - parked calls with space and time left.
+- **LuCI:** Status → Telephony polls the snapshot every 2 s, and durations count up in the browser in between. A card on Status → Overview shows the totals; it is hidden without permission.
+- **Call counters:** the snapshot also has `totals`, the calls that have ended since the service started. Each call is counted once, when it ends, with what was known about it at any point:
+  - direction: inbound (from a trunk), outbound (to a trunk) or internal;
+  - its trunk;
+  - answered (talked to a person) or not.
+
+  Calls shorter than one round of queries (about a second) are not counted.
+
+### 4.5 Statistics (`yunapbx-statistics`)
+
+Historical graphs reuse luci-app-statistics (collectd + RRD) instead of a second store.
+
+- **Collection:**
+  - collectd's exec plugin runs `/usr/libexec/yunapbx/collectd-yunapbx` as `nobody`. An ubus ACL in `/usr/share/acl.d` lets it call `yunapbx.live snapshot` and nothing else.
+  - The package's uci-defaults adds the `luci_statistics.yunapbx` exec input and enables the exec plugin; removing the package deletes it again.
+  - The collector samples the snapshot once per collectd interval (30 s by default) and prints `PUTVAL` lines (`statistics.uc`). It prints nothing while `yunapbx-live` has no AMI connection, so the graphs show a gap rather than zeros.
+- **Values** (collectd plugin `yunapbx`; the plugin instance groups them):
+
+  | Instance | Gauges | Counters (drawn per hour) |
+  |---|---|---|
+  | `calls` | active, parked | inbound, outbound, internal, answered, unanswered |
+  | `phones` | online, busy | |
+  | `trunk-<name>` | calls; registered (register mode only) | inbound, outbound |
+  | `ringgroup-<name>` | waiting, holdtime | completed, abandoned (Asterisk's queue counters) |
+  | `conferences` | participants | |
+
+- **Graphs:** Statistics → Graphs → Telephony. The definition is `statistics/rrdtool/definitions/yunapbx.js`.
+- **Packaging:** its own source package, `feed/yunapbx-statistics`. luci-app-statistics and the collectd modules are runtime-only dependencies (`EXTRA_DEPENDS`); as `DEPENDS`, the SDK would build collectd and every module's libraries from source.
+- **Why not res_statsd:** the agreed design was dialplan `StatsD()` → collectd statsd, which was rejected after checking OpenWrt 25.12:
+  - luci-app-statistics has no statsd plugin and no `Include` of extra collectd configuration;
+  - statsd values would all land under plugin `statsd`, with no LuCI graphs for them;
+  - the real-time state already exists in `yunapbx-live`.
 
 ---
 
@@ -667,7 +723,7 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 3. **Asterisk exposure:**
    - PJSIP binds to all addresses; reachability is controlled by the OpenWrt firewall, which rejects input from wan by default. YunaPBX never opens ports itself.
    - The SIP settings page explains which ports to open in Network → Firewall for remote phones or providers, and recommends TLS and `ip` mode trunks with `match`.
-   - AMI is disabled; when a feature needs it, it is bound to localhost with a random secret.
+   - AMI is bound to localhost with a random secret, for `yunapbx-live` only. Its user cannot reach the `system`, `command`, `config` or `originate` write classes.
 4. **Toll-fraud guards:**
    - inbound contexts can never reach routes (§5.1), and tests check this;
    - an optional PIN per route (for international routes);
@@ -744,6 +800,8 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 - `yunapbx-dongle` (incl. SMS);
 - `yunapbx-recording`;
 - softphone QR.
+
+**Follow-ups:** Asterisk logs to syslog; SIP over TLS with an existing certificate; `yunapbx-live` with Status → Telephony; `yunapbx-statistics`.
 
 **Phase 1 is done when:**
 - on a fresh OpenWrt image with USB storage, everything is configured only through LuCI;

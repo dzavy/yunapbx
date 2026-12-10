@@ -37,7 +37,11 @@ export const SCHEMA = {
 		singleton: true,
 		options: {
 			sip_port:         { check: C.port, type: 'int', default: '5060' },
+			// SIP over TLS when set; certificate and key are files already
+			// on the router (tls.uc).
 			sip_tls_port:     { check: C.port, type: 'int' },
+			tls_cert:         { check: C.path },
+			tls_key:          { check: C.path },
 			rtp_start:        { check: C.rtp_port, type: 'int', default: '10000' },
 			rtp_end:          { check: C.rtp_port, type: 'int', default: '10200' },
 			// Only needed when the router itself is behind another NAT.
@@ -116,6 +120,9 @@ export const SCHEMA = {
 			// Call recording (yunapbx-recording): calls to the phone (in),
 			// from it (out) or both; '0' or empty = off.
 			record:        { check: oneof('0', 'in', 'out', 'both') },
+			transport:     { check: oneof('udp', 'tls'), default: 'udp' },
+			// Encrypted audio (SRTP, keys in the SDP: needs TLS).
+			srtp:          { check: C.bool, type: 'bool', default: '0' },
 		},
 	},
 
@@ -146,6 +153,8 @@ export const SCHEMA = {
 			user_eq_phone:  { check: C.bool, type: 'bool', default: '0' },
 			qualify:        { check: uint(0, 3600), type: 'int', default: '60' },
 			cid_normalize:  { check: C.bool, type: 'bool', default: '1' },
+			transport:      { check: oneof('udp', 'tls'), default: 'udp' },
+			srtp:           { check: C.bool, type: 'bool', default: '0' },
 			inbound:        { check: oneof('did', 'dest'), default: 'did' },
 			inbound_dest:   { check: C.dest },
 			// mode dongle

@@ -268,6 +268,16 @@ return view.extend({
 		o.value('info', 'SIP INFO');
 		o.value('auto', _('Automatic'));
 
+		o = s.taboption('media', form.ListValue, 'transport', _('Transport'), _('TLS encrypts signalling; it must be enabled in the <a href="%s">SIP settings</a>.').format(L.url('admin/services/yunapbx/settings')));
+		o.modalonly = true;
+		o.value('udp', 'UDP');
+		o.value('tls', 'TLS');
+
+		o = s.taboption('media', form.Flag, 'srtp', _('Encrypted audio (SRTP)'),
+			_('The phone must offer SRTP (SDES); calls without it are rejected.'));
+		o.modalonly = true;
+		o.depends('transport', 'tls');
+
 		o = s.taboption('media', form.Flag, 'nat', _('Behind NAT'),
 			_('Keep on unless the phone is on a local network and has problems.'));
 		o.modalonly = true;

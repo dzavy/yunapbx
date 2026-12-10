@@ -1,3 +1,7 @@
 .host/
 uc.out
 *.key
+# Throwaway keys of the TLS test fixtures (self-signed, test-only).
+!tests/golden/tls/root/etc/ssl/pbx.key
+!tests/golden/tls/expected/tls-*.key
+!tests/integration/tls/*.key

@@ -14,6 +14,9 @@
 					"system_sounds",
 					"moh_list",
 					"log_tail"
+				],
+				"yunapbx.live": [
+					"snapshot"
 				]
 			},
 			"uci": [
@@ -37,6 +40,9 @@
 					"moh_list",
 					"log_tail",
 					"sms_list"
+				],
+				"yunapbx.live": [
+					"snapshot"
 				]
 			},
 			"uci": [
@@ -45,6 +51,12 @@
 			"file": {
 				"/tmp/yunapbx-download/*": [
 					"read"
+				],
+				"/": [
+					"list"
+				],
+				"/*": [
+					"list"
 				]
 			}
 		},

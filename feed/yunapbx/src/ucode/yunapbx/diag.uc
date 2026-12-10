@@ -15,6 +15,7 @@ const DEFAULTS = {
 	logdir:   '/var/log/asterisk',
 	statedir: '/var/run/yunapbx',
 	msmtp:    '/usr/bin/msmtp',
+	logread:  '/sbin/logread',
 	// SIP logging writes every message to RAM (/var/log): switch it off
 	// again after this many seconds.
 	sip_debug_secs: 900,
@@ -23,6 +24,15 @@ const DEFAULTS = {
 // Temporary logger channel holding the SIP trace (relative to astlogdir;
 // gone on "logger reload" or restart).
 const SIP_LOG = 'yunapbx-sip.log';
+
+// Asterisk's lines in the system log, tagged "asterisk[pid]:" or
+// "asterisk:". logread is logd's, or a wrapper from another syslog daemon
+// (syslog-ng's runs grep -E on /var/log/messages), so its -e pattern must
+// work as a basic and an extended regular expression, against "tag: text"
+// (logd) and whole lines (wrapper): it only narrows the output, and
+// LOG_LINE picks Asterisk's lines from what is printed.
+const LOG_FILTER = 'asterisk[:[]';
+const LOG_LINE = /(^| )asterisk(\[[0-9]+\])?: /;
 
 function options(opts) {
 	let o = { ...DEFAULTS };
@@ -49,8 +59,9 @@ function tail(path, lines) {
 	return run(`tail -n ${lines} ${shell_quote(path)}`).output;
 }
 
-// log: "messages" (Asterisk notices, warnings, errors) or "sip" (the SIP
-// trace while SIP logging is on).
+// log: "messages" (Asterisk notices, warnings, errors and security events,
+// from the system log; see render_logger) or "sip" (the SIP trace while SIP
+// logging is on).
 export function log_tail(opts, log, lines) {
 	let o = options(opts);
 	lines = int(lines ?? 200);
@@ -60,11 +71,10 @@ export function log_tail(opts, log, lines) {
 		let text = tail(`${o.logdir}/${SIP_LOG}`, lines);
 		return { log: 'sip', text: text ?? '', ...sip_debug_state(o) };
 	}
-	let text = tail(`${o.logdir}/messages.log`, lines);
-	if (text == null)
-		// Logging to syslog only.
-		text = run(`logread -e asterisk | tail -n ${lines}`).output;
-	return { log: 'messages', text: text };
+	let out = run(`${shell_quote(o.logread)} -e ${shell_quote(LOG_FILTER)}`).output ?? '';
+	let keep = filter(split(out, '\n'), (l) => match(l, LOG_LINE));
+	keep = slice(keep, -lines);
+	return { log: 'messages', text: length(keep) ? join('\n', keep) + '\n' : '' };
 };
 
 function phone_by_number(m, number) {
@@ -129,6 +139,16 @@ export function sip_debug(opts, on) {
 		`${bin} -rx 'pjsip set logger off'; ${bin} -rx ${shell_quote('logger remove channel ' + SIP_LOG)}; rm -f ${flag} ` +
 		`) </dev/null >/dev/null 2>&1 &`);
 	return sip_debug_state(o);
+};
+
+// "logger reload" drops the temporary SIP trace channel; add it back while
+// SIP logging is on (called by apply after reloading logger.conf).
+export function restore_sip_channel(opts) {
+	let o = options(opts);
+	if (!sip_debug_state(o).enabled)
+		return false;
+	rx(o.asterisk, `logger add channel ${SIP_LOG} notice,warning,error,verbose`);
+	return true;
 };
 
 // Send a test message through the configured SMTP server. Uses a private

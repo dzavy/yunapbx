@@ -103,6 +103,104 @@ const MODALS = [
 		pageErrors.forEach((e) => console.log(`    ${e}`));
 	}
 
+	// SIP over TLS: certificate and key fields appear with a TLS port and
+	// browse the router's files; SRTP is offered only with the TLS transport.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/settings`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		errors.splice(0);
+		const certSel = '#cbi-yunapbx-sip-tls_cert';
+		const hiddenBefore = !(await page.isVisible(certSel));
+		await page.fill('#widget\\.cbid\\.yunapbx\\.sip\\.sip_tls_port', '5061');
+		await page.locator('#widget\\.cbid\\.yunapbx\\.sip\\.sip_tls_port').dispatchEvent('change');
+		await page.waitForTimeout(500);
+		const shown = await page.isVisible(certSel) && await page.isVisible('#cbi-yunapbx-sip-tls_key');
+		let browsed = false;
+		if (shown) {
+			await page.click(`${certSel} button`);
+			browsed = !!(await page.waitForSelector(`${certSel} li:has-text("etc")`, { timeout: 5000 }).catch(() => null));
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/tls-settings.png`, fullPage: true });
+		}
+		let ok = hiddenBefore && shown && browsed;
+		let detail = `fields ${hiddenBefore ? 'hidden' : 'shown'} without TLS port, ${shown ? 'shown' : 'hidden'} with it, file browser ${browsed ? 'lists /etc' : 'failed'}`;
+
+		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);
+		await page.waitForLoadState('networkidle');
+		await page.waitForTimeout(1000);
+		const edit = await page.$('.cbi-section-table-row .cbi-button-edit');
+		if (edit) {
+			await edit.click();
+			await page.waitForSelector('.modal', { timeout: 5000 }).catch(() => {});
+			await page.waitForTimeout(500);
+			await page.click('.modal [data-tab="media"]').catch(() => {});
+			const srtpRow = '.modal [data-name="srtp"], .modal [id$=".srtp"]';
+			const sel = await page.$('.modal select[id$=".transport"]');
+			const srtpBefore = await page.isVisible(srtpRow);
+			if (sel)
+				await sel.selectOption('tls');
+			await page.waitForTimeout(300);
+			const srtpAfter = await page.isVisible(srtpRow);
+			ok = ok && !!sel && !srtpBefore && srtpAfter;
+			detail += `, transport ${sel ? 'offered' : 'missing'}, SRTP ${srtpBefore ? 'shown' : 'hidden'} for UDP / ${srtpAfter ? 'shown' : 'hidden'} for TLS`;
+		}
+		const pageErrors = errors.splice(0);
+		ok = ok && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/tls (${detail})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
+	// Status -> Telephony (yunapbx-live): the parked call start-luci made,
+	// phones and trunks; and the card on Status -> Overview.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/status/telephony`);
+		await page.waitForLoadState('networkidle');
+		// The call is parked again after each timeout, in the next free space.
+		const parked = await page.waitForSelector('#yunapbx-telephony td:text-matches("^7[1-9]$")', { timeout: 15000 }).catch(() => null);
+		const parkedState = await page.$('#yunapbx-telephony td:has-text("Parked")');
+		const phones = await page.$$eval('#yunapbx-telephony h3', (n) => n.map((x) => x.innerText));
+		const warning = await page.$('#yunapbx-telephony .alert-message');
+		if (outDir)
+			await page.screenshot({ path: `${outDir}/telephony.png`, fullPage: true });
+		await page.goto(`${base}/cgi-bin/luci/admin/status/overview`);
+		await page.waitForLoadState('networkidle');
+		const card = await page.waitForSelector('a[href$="admin/status/telephony"]', { timeout: 10000 }).catch(() => null);
+		if (outDir)
+			await page.screenshot({ path: `${outDir}/status-overview.png`, fullPage: true });
+		const pageErrors = errors.splice(0);
+		const ok = !!parked && !!parkedState && !warning && phones.includes('Phones') && phones.includes('Parked calls') && !!card && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/telephony (parked call ${parked ? 'shown' : 'missing'}, state ${parkedState ? 'parked' : 'wrong'}, sections: ${phones.join(', ')}, ${warning ? 'not connected' : 'connected'}, overview card ${card ? 'shown' : 'missing'})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
+	// Statistics -> Graphs -> Telephony (yunapbx-statistics): graphs drawn
+	// from what collectd stored since start-luci started it.
+	{
+		await page.goto(`${base}/cgi-bin/luci/admin/statistics/graphs`);
+		await page.waitForLoadState('networkidle');
+		const tab = await page.waitForSelector('.cbi-tabmenu a:has-text("Telephony"), [data-tab-title="Telephony"]', { timeout: 15000 }).catch(() => null);
+		let images = 0, titles = [];
+		if (tab) {
+			const pane = await page.$('[data-tab-title="Telephony"]');
+			await page.click('.cbi-tabmenu li:has-text("Telephony") a, .cbi-tabmenu a:has-text("Telephony")').catch(() => {});
+			await page.waitForTimeout(3000);
+			if (pane) {
+				images = await pane.$$eval('img', (n) => n.filter((i) => i.complete && i.naturalWidth > 0).length);
+				titles = await pane.$$eval('img', (n) => n.map((i) => i.title || i.alt || '').filter(Boolean));
+			}
+			if (outDir)
+				await page.screenshot({ path: `${outDir}/statistics.png`, fullPage: true });
+		}
+		const pageErrors = errors.splice(0);
+		const ok = !!tab && images > 0 && !pageErrors.length;
+		if (!ok) failed++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} luci/statistics (Telephony tab ${tab ? 'shown' : 'missing'}, ${images} graphs drawn${titles.length ? ': ' + titles.join(', ') : ''})`);
+		pageErrors.forEach((e) => console.log(`    ${e}`));
+	}
+
 	// Softphone set-up: account details and a QR code from qrencode.
 	{
 		await page.goto(`${base}/cgi-bin/luci/admin/services/yunapbx/phones`);

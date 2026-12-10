@@ -21,6 +21,7 @@ define Package/yunapbx
 	+asterisk \
 	+asterisk-pjsip \
 	+asterisk-res-rtp-asterisk \
+	+asterisk-res-srtp \
 	+asterisk-bridge-simple \
 	+asterisk-bridge-native-rtp \
 	+asterisk-bridge-builtin-features \
@@ -52,7 +53,8 @@ define Package/yunapbx
 	+msmtp \
 	+qrencode \
 	+ca-bundle \
-	+ucode +ucode-mod-uci +ucode-mod-fs +rpcd-mod-ucode
+	+ucode +ucode-mod-uci +ucode-mod-fs +rpcd-mod-ucode \
+	+ucode-mod-socket +ucode-mod-uloop +ucode-mod-ubus
   PKGARCH:=all
 endef
 
@@ -80,6 +82,8 @@ define Package/yunapbx/install
 	$(INSTALL_CONF) ./files/yunapbx.config $(1)/etc/config/yunapbx
 	$(INSTALL_BIN) ./files/yunapbx.init $(1)/etc/init.d/yunapbx
 	$(INSTALL_BIN) ./files/yunapbx.uci-defaults $(1)/etc/uci-defaults/90-yunapbx
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/acme
+	$(INSTALL_DATA) ./files/yunapbx.acme-hotplug $(1)/etc/hotplug.d/acme/50-yunapbx
 
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/share/yunapbx
 	$(INSTALL_BIN) ./src/sbin/yunapbx-gen $(1)/usr/sbin/yunapbx-gen
@@ -90,6 +94,9 @@ define Package/yunapbx/install
 
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
 	$(INSTALL_DATA) ./src/rpcd/yunapbx.uc $(1)/usr/share/rpcd/ucode/yunapbx
+
+	$(INSTALL_DIR) $(1)/usr/libexec/yunapbx
+	$(INSTALL_BIN) ./src/libexec/yunapbx-live $(1)/usr/libexec/yunapbx/yunapbx-live
 endef
 
 define Package/yunapbx/postinst
@@ -103,7 +110,7 @@ define Package/yunapbx/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/yunapbx disable
-for f in pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf dongle.conf; do
+for f in pjsip.conf extensions.conf rtp.conf manager.conf voicemail.conf cdr.conf cdr_custom.conf musiconhold.conf queues.conf confbridge.conf res_parking.conf dongle.conf logger.conf; do
 	[ -f "/etc/asterisk/$$f.yunapbx-orig" ] && mv "/etc/asterisk/$$f.yunapbx-orig" "/etc/asterisk/$$f"
 done
 exit 0

@@ -1,0 +1,8 @@
+{
+	"user": "nobody",
+	"access": {
+		"yunapbx.live": {
+			"methods": [ "snapshot" ]
+		}
+	}
+}

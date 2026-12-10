@@ -13,6 +13,7 @@ import { render_extensions } from 'yunapbx.dialplan';
 import { render_voicemail, render_msmtprc } from 'yunapbx.voicemail';
 import { render_queues, render_confbridge, render_parking, render_moh } from 'yunapbx.apps';
 import { render_dongle, render_sms_conf, SMS_CONF } from 'yunapbx.dongle';
+import { PORT as AMI_PORT, USER as AMI_USER } from 'yunapbx.ami';
 
 function render_rtp(m) {
 	return file([
@@ -23,14 +24,48 @@ function render_rtp(m) {
 	]);
 }
 
-// AMI stays disabled until a feature needs it. Managing the file ensures no
-// sample/default manager.conf with well-known credentials is ever active.
-function render_manager(m) {
+// Asterisk's own log goes to the system log (logread, LuCI's System Log,
+// OpenWrt's remote syslog), not to files in RAM. The full SIP trace is a
+// temporary channel added by diag.sip_debug while SIP logging is on.
+// queue_log is off: nothing reads it, and it would grow in /var/log.
+function render_logger(m) {
 	return file([
 		section('general', [
-			[ 'enabled', 'no' ],
-			[ 'bindaddr', '127.0.0.1' ],
-			[ 'port', '5038' ],
+			[ 'queue_log', 'no' ],
+		]),
+		section('logfiles', [
+			[ 'console', 'notice,warning,error' ],
+			[ 'syslog.local0', 'notice,warning,error,security' ],
+		]),
+	]);
+}
+
+// AMI for yunapbx-live (the Status -> Telephony dashboard), on localhost
+// only, with one user that can read call state but not control calls
+// beyond what the "call" class allows. Managing the file also ensures no
+// sample manager.conf with well-known credentials is ever active.
+// net.ami_secret: kept across applies by apply.uc; without it AMI is off.
+function render_manager(m, net) {
+	let general = section('general', [
+		[ 'enabled', net.ami_secret ? 'yes' : 'no' ],
+		[ 'bindaddr', '127.0.0.1' ],
+		[ 'port', AMI_PORT ],
+		[ 'displayconnects', 'no' ],
+	]);
+	if (!net.ami_secret)
+		return file([ general ]);
+	return file([
+		general,
+		section(AMI_USER, [
+			[ 'secret', net.ami_secret ],
+			[ 'deny', '0.0.0.0/0.0.0.0' ],
+			[ 'permit', '127.0.0.1/255.255.255.255' ],
+			// Events: channels, queues, registrations. Actions: the list
+			// actions of the dashboard (CoreShowChannels, QueueStatus,
+			// ConfbridgeListRooms, ParkedCalls, ExtensionStateList,
+			// PJSIPShowRegistrationsOutbound).
+			[ 'read', 'call,agent,system' ],
+			[ 'write', 'call,reporting' ],
 		]),
 	]);
 }
@@ -73,7 +108,8 @@ function render_cdr_custom(m) {
 export const FILES = [
 	[ 'rtp.conf',        render_rtp,        420 ],               // 0644
 	[ 'pjsip.conf',      render_pjsip,      416, 'root:asterisk' ], // 0640
-	[ 'manager.conf',    render_manager,    420 ],
+	[ 'manager.conf',    render_manager,    416, 'root:asterisk' ],  // AMI secret
+	[ 'logger.conf',     render_logger,     420 ],
 	[ 'voicemail.conf',  render_voicemail,  416, 'root:asterisk' ],
 	[ 'cdr.conf',        render_cdr,        420 ],
 	[ 'cdr_custom.conf', render_cdr_custom, 420 ],
@@ -97,6 +133,12 @@ export function render(model, net) {
 		if (content != null)
 			out[f[0]] = content;
 	}
+	// TLS certificate and key copied from where the configuration points
+	// (tls.uc); pjsip.conf refers to them by these names.
+	if (net?.tls?.hash != null) {
+		out[net.tls.cert_name] = net.tls.cert;
+		out[net.tls.key_name] = net.tls.key;
+	}
 	return out;
 };
 
@@ -104,5 +146,7 @@ export function file_meta(name) {
 	for (let f in FILES)
 		if (f[0] == name)
 			return { mode: f[2], owner: f[3] };
+	if (match(name, /^tls-[0-9a-f]+\.(crt|key)$/))
+		return { mode: 416, owner: 'root:asterisk' };
 	return { mode: 420 };
 };

@@ -164,6 +164,16 @@ return view.extend({
 		o.placeholder = '5060';
 		o.modalonly = true;
 
+		o = sip(s.taboption('general', form.ListValue, 'transport', _('Transport'), _('TLS encrypts signalling; it must be enabled in the <a href="%s">SIP settings</a>.').format(L.url('admin/services/yunapbx/settings'))));
+		o.value('udp', 'UDP');
+		o.value('tls', 'TLS');
+		o.modalonly = true;
+
+		o = sip(s.taboption('general', form.Flag, 'srtp', _('Encrypted audio (SRTP)'),
+			_('Only if the provider supports SRTP (SDES).')));
+		o.depends('transport', 'tls');
+		o.modalonly = true;
+
 		o = s.taboption('general', form.Value, 'username', _('User name'));
 		o.depends('mode', 'register');
 		o.validate = V.username;

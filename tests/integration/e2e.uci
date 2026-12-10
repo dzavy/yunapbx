@@ -7,6 +7,9 @@ config settings 'settings'
 
 config sip 'sip'
 	option sip_port '5060'
+	option sip_tls_port '5061'
+	option tls_cert '/etc/yunapbx-test/tls/pbx.crt'
+	option tls_key '/etc/yunapbx-test/tls/pbx.key'
 
 config voicemail 'voicemail'
 	option max_msg_secs '60'
@@ -31,6 +34,18 @@ config phone 'bob'
 	option ring_timeout '5'
 	option codec 'alaw'
 	option record 'in'
+	list route 'national'
+
+# Registers over TLS, audio over SRTP.
+config phone 'carol'
+	option number '203'
+	option name 'Carol'
+	option secret 'Hn3jK6lM9qWe2r'
+	option voicemail '0'
+	option ring_timeout '5'
+	option codec 'alaw'
+	option transport 'tls'
+	option srtp '1'
 	list route 'national'
 
 config trunk 'prov'

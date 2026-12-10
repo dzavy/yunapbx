@@ -44,6 +44,15 @@ call_talk() {
 	pget status
 }
 
+# live EXPR: evaluate a ucode expression on the yunapbx-live snapshot s.
+live() { ubus call yunapbx.live snapshot 2>/dev/null | ucode -l fs -e "let s = json(fs.stdin.read('all')); print($1);" 2>/dev/null; }
+live_is() { [ "$(live "$1")" = "$2" ]; }
+# live_expect NAME EXPR WANT: wait up to 5 s (at most 1 s of rate limit,
+# plus the time the events take) for the dashboard to show it.
+live_expect() {
+	if wait_for 5 live_is "$2" "$3"; then pass "$1"; else fail "$1 (got '$(live "$2")', expected '$3')" "$(ubus call yunapbx.live snapshot 2>&1 | head -60; tail -5 /tmp/yunapbx-live.log)"; fi
+}
+
 expect() { # name got want [details]
 	if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', expected '$3')" "${4:-}"; fi
 }
@@ -75,11 +84,106 @@ print(s.phones.alice.registered, ' ', s.phones.bob.registered, ' ', s.trunks.pro
 " 2>&1)
 expect "live status parses real output" "$live" "true true Registered"
 
+# --- dashboard (yunapbx-live over AMI) ----------------------------------------------
+live_expect "dashboard: connected, phones idle" "s.connected + ' ' + s.phones.alice.state + ' ' + s.phones.bob.state" "true idle idle"
+live_expect "dashboard: trunk registration" "s.trunks.prov.registration" Registered
+pset bob_mode ignore
+peer "channel originate Local/202@t-alice application Wait 20" >/dev/null
+live_expect "dashboard: alice rings bob" "join(',', map(s.calls, (c) => c.from.id + '>' + c.to.id + ':' + c.state)) + ' ' + s.phones.bob.state" "alice>bob:ringing ringing"
+peer "channel request hangup all" >/dev/null
+live_expect "dashboard: call gone after hangup" "length(s.calls)" 0
+reset
+
+# --- statistics (yunapbx-statistics) ------------------------------------------------
+# What the package's uci-defaults sets up, run by collectd like
+# luci_statistics does; a value every 2 seconds instead of every 30.
+sh /etc/uci-defaults/93-yunapbx-statistics
+uci set luci_statistics.collectd.Interval=2
+uci set luci_statistics.collectd.Hostname=pbx
+uci commit luci_statistics
+mkdir -p /var/run/collectd
+/usr/libexec/stat-genconfig > /tmp/collectd.conf
+grep -q 'Exec "nobody:nogroup" "/usr/libexec/yunapbx/collectd-yunapbx"' /tmp/collectd.conf \
+	&& pass "statistics: collectd runs the collector as nobody" || fail "statistics: collectd runs the collector as nobody" "$(cat /tmp/collectd.conf)"
+collectd -C /tmp/collectd.conf -f > /tmp/collectd.log 2>&1 &
+# rrd NAME: the last value collectd stored for yunapbx-NAME.
+# rrdtool 1.0 has no lastupdate: a counter's last raw value is in info, a
+# gauge's in the newest stored average.
+rrd() {
+	f=/tmp/rrd/pbx/yunapbx-$1.rrd
+	case "$1" in
+	*/derive-*) rrdtool info "$f" 2>/dev/null | sed -n 's/^ds\[value\]\.last_ds = "\([0-9]*\)"$/\1/p' ;;
+	*) rrdtool fetch "$f" AVERAGE -s -10 2>/dev/null | awk '/^[0-9]+: +[0-9]/ { v = $2 } END { if (v != "") printf "%d\n", v + 0.5 }' ;;
+	esac
+}
+rrd_is() { [ "$(rrd "$1")" = "$2" ]; }
+rrd_expect() {
+	if wait_for 15 rrd_is "$2" "$3"; then pass "$1"; else fail "$1 (got '$(rrd "$2")', expected '$3')" "$(tail -5 /tmp/collectd.log; find /tmp/rrd)"; fi
+}
+rrd_expect "statistics: registered phones (alice, bob, carol)" phones/gauge-online 3
+rrd_expect "statistics: trunk registered" trunk-prov/gauge-registered 1
+rrd_expect "statistics: no calls yet" calls/gauge-active 0
+
 # --- internal call ------------------------------------------------------------------
 reset
 st=$(call alice 202)
 expect "alice calls bob: answered" "$st" ANSWER
 expect "alice calls bob: caller ID" "$(pget bob_cid)" 201
+
+# --- SIP over TLS with SRTP (carol) -------------------------------------------------
+tls_key=$(ls /var/etc/yunapbx/tls-*.key 2>/dev/null)
+expect "TLS key copied, readable by Asterisk only" "$(ls -l $tls_key 2>/dev/null | awk '{print $1, $3, $4}')" "-rw-r----- root asterisk"
+if wait_for 30 registered 203; then
+	pass "carol registered over TLS"
+else
+	fail "carol registered over TLS" "$(pbx 'pjsip show transports'; pbx 'pjsip show contacts'; peer 'pjsip show registrations'; logread | tail -20)"
+fi
+reset
+st=$(call alice 203)
+expect "call to a TLS phone answered (SRTP)" "$st" ANSWER
+expect "call to a TLS phone uses TLS" "$(pget carol_secure)" 1
+# The PBX requires SDES on 203 (not optimistic): answered means SRTP.
+reset
+st=$(call carol 202)
+expect "TLS phone calls bob" "$st" ANSWER
+
+# Renewal by OpenWrt's acme package: new files at the same paths, then its
+# hotplug event; our hook applies and the transport uses the new files.
+cp /etc/yunapbx-test/tls/renewed.crt /etc/yunapbx-test/tls/pbx.crt
+cp /etc/yunapbx-test/tls/renewed.key /etc/yunapbx-test/tls/pbx.key
+up_before=$(pbx 'core show uptime seconds' | sed -n 's/^System uptime: //p')
+ACTION=renewed hotplug-call acme
+cp /var/run/yunapbx/last_apply.json /tmp/e2e-apply.json 2>/dev/null
+logread | grep -q 'yunapbx: ACME certificate renewed: apply ok' && pass "ACME hotplug hook applies" \
+	|| fail "ACME hotplug hook applies" "$(logread | grep yunapbx | tail -3)"
+# Apply restarts Asterisk (no calls active): wait until it is back.
+sleep 3
+booted() { pbx 'core waitfullybooted' | grep -q 'fully booted'; }
+restarted() { up=$(pbx 'core show uptime seconds' | sed -n 's/^System uptime: //p'); [ -n "$up" ] && [ "$up" -lt "$up_before" ]; }
+if wait_for 60 booted && restarted; then
+	pass "Asterisk restarted for the renewed certificate"
+else
+	fail "Asterisk restarted for the renewed certificate" "$(cat /tmp/e2e-apply.json; logread | tail -20)"
+fi
+# Restarted by exec, already without root: still user asterisk, group dialout.
+ast_pid=$(cat /var/run/asterisk/asterisk.pid 2>/dev/null)
+dialout=$(awk -F: '$1 == "dialout" {print $3}' /etc/group)
+expect "Asterisk runs as asterisk after the restart" \
+	"$(awk -v g="$dialout" '/^Uid:/ {u = $2} /^Groups:/ {for (i = 2; i <= NF; i++) if ($i == g) d = 1} END {print u, d + 0}' /proc/$ast_pid/status 2>/dev/null)" \
+	"$(id -u asterisk) 1"
+# yunapbx-live reconnects by itself after the restart.
+if wait_for 15 live_is "s.connected" true; then pass "dashboard reconnects after an Asterisk restart"; else fail "dashboard reconnects after an Asterisk restart" "$(ubus call yunapbx.live snapshot; tail -5 /tmp/yunapbx-live.log)"; fi
+new_key=$(ls /var/etc/yunapbx/tls-*.key 2>/dev/null)
+if [ -n "$new_key" ] && [ "$new_key" != "$tls_key" ] && pbx 'pjsip show transport transport-tls' | grep -q "priv_key_file .*: $new_key"; then
+	pass "renewed certificate used after apply"
+else
+	fail "renewed certificate used after apply" "$tls_key -> $new_key; $(cat /tmp/e2e-apply.json; pbx 'pjsip show transport transport-tls')"
+fi
+# The restart closed the TLS connections: phones register again.
+wait_for 30 registered 203 || fail "TLS phone registers again after the renewal" "$(pbx 'pjsip show contacts'; peer 'pjsip show registrations')"
+reset
+st=$(call alice 203)
+expect "TLS phone reachable after the renewal" "$st" ANSWER
 
 # --- outbound through the trunk -----------------------------------------------------
 reset
@@ -134,9 +238,12 @@ pset alice_mode ignore
 st=$(call_talk bob 201 15)
 expect "unanswered call goes to voicemail" "$st" ANSWER
 vm=/var/spool/asterisk/voicemail/default/201/INBOX
-wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; grep -i voicemail /var/log/asterisk/messages* 2>/dev/null | tail -20)"
+wait_for 20 test -f $vm/msg0000.txt && pass "voicemail message stored" || fail "voicemail message stored" "$(ls -lR /var/spool/asterisk/voicemail 2>&1; logread | grep -i voicemail | tail -20)"
 
 # --- Phase 2: ring group, IVR, conference, parking, recording ---------------------
+# The ring group skips members still in use: wait until the calls of the
+# previous tests are torn down.
+wait_for 10 live_is "s.phones.alice.state + ' ' + s.phones.bob.state" "idle idle"
 reset
 pset alice_mode ignore
 pset cid 0601234567
@@ -156,6 +263,10 @@ reset
 peer "channel originate Local/800@t-alice application Wait 20" >/dev/null
 peer "channel originate Local/800@t-bob application Wait 20" >/dev/null
 if wait_for 20 participants 2; then pass "conference: two participants"; else fail "conference: two participants" "$(pbx 'confbridge list'; pbx 'confbridge list room')"; fi
+live_expect "dashboard: conference with two participants" "s.conferences.room.members + ' ' + length(filter(s.calls, (c) => c.state == 'conference' && c.to.id == 'room'))" "2 2"
+rrd_expect "statistics: conference participants" conferences/gauge-participants 2
+rrd_expect "statistics: calls in progress" calls/gauge-active 2
+
 peer "channel request hangup all" >/dev/null
 wait_for 10 participants 0
 
@@ -163,6 +274,8 @@ parked() { pbx 'parking show default' | grep -q "Space *: *$1$"; }
 reset
 peer "channel originate Local/290@t-alice application Wait 30" >/dev/null
 if wait_for 15 parked 291; then pass "parking: call parked in the first slot"; else fail "parking: call parked in the first slot" "$(pbx 'parking show default')"; fi
+live_expect "dashboard: parked call" "join(',', map(s.parked, (p) => p.space + ':' + p.number))" "291:201"
+
 st=$(call bob 291)
 expect "parking: picked up from the slot" "$st" ANSWER
 parked 291 && fail "parking: slot free again" "$(pbx 'parking show default')" || pass "parking: slot free again"
@@ -252,7 +365,7 @@ import { log_read } from 'yunapbx.dongle';
 let r = log_read('$smslog', 1)[0];
 print(r?.trunk, '|', r?.dir, '|', r?.number, '|', r?.text);
 " 2>&1)
-expect "received SMS logged" "$got" "gsm|in|+420777000333|$smstext" "$(tail -5 /var/log/asterisk/messages* 2>/dev/null)"
+expect "received SMS logged" "$got" "gsm|in|+420777000333|$smstext" "$(logread | tail -5)"
 expect "SMS log private, owned by asterisk" "$(ls -l $smslog | awk '{print $1, $3}')" "-rw-r----- asterisk"
 
 sent=$(ucode -e "
@@ -262,6 +375,17 @@ let r = send(gen.model(), null, 'sms', 'gsm', '+420777000222', 'Hi \"you\" there
 print(r.error ?? 'queued', '\n');
 " 2>&1)
 expect "sending SMS reaches chan_dongle" "$sent" "[gsm] Device disconnected"
+
+# --- statistics: counted calls ------------------------------------------------------
+live_expect "statistics: no calls left" "length(s.calls)" 0
+counted() { [ "$(rrd "$1")" -gt 0 ] 2>/dev/null; }
+for v in calls/derive-inbound calls/derive-outbound calls/derive-internal calls/derive-answered calls/derive-unanswered \
+	trunk-prov/derive-inbound trunk-prov/derive-outbound ringgroup-sales/derive-completed; do
+	if wait_for 5 counted "$v"; then pass "statistics: $v counted"; else fail "statistics: $v counted (got '$(rrd "$v")')" "$(live 's.totals'; tail -5 /tmp/collectd.log)"; fi
+done
+total=$(live 's.totals.inbound + s.totals.outbound + s.totals.internal')
+answered=$(live 's.totals.answered + s.totals.unanswered')
+expect "statistics: every counted call answered or not" "$answered" "$total"
 
 # --- call history -------------------------------------------------------------------
 hist=$(ucode -e "

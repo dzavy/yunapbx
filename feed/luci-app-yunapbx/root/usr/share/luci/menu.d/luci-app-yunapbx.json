@@ -175,5 +175,21 @@
 				"/usr/share/yunapbx/modules/dongle": "file"
 			}
 		}
+	},
+	"admin/status/telephony": {
+		"title": "Telephony",
+		"order": 45,
+		"action": {
+			"type": "view",
+			"path": "yunapbx/telephony"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-yunapbx-ro"
+			],
+			"uci": {
+				"yunapbx": true
+			}
+		}
 	}
 }

@@ -12,9 +12,12 @@ import { cursor } from 'uci';
 import { validate } from 'yunapbx.validate';
 import { render, file_meta } from 'yunapbx.render';
 import { gather as gather_netinfo } from 'yunapbx.netinfo';
+import * as tls from 'yunapbx.tls';
+import * as ami from 'yunapbx.ami';
 import * as asterisk from 'yunapbx.asterisk';
 import { sound_dir, moh_dir, moh_classes, recording } from 'yunapbx.model';
 import { dongles, sms_dir } from 'yunapbx.dongle';
+import { restore_sip_channel } from 'yunapbx.diag';
 import { read_file, write_file, chown_names, is_dir, mkdir_p, rm_rf, list_files, run, shell_quote } from 'yunapbx.util';
 
 export const DEFAULTS = {
@@ -40,7 +43,9 @@ const MODULES_DIR = '/usr/share/yunapbx/modules';
 // astdbdir to /var/lib/asterisk, so the database is a single file there.
 const STORAGE_LINKS = [
 	[ '/var/spool/asterisk/voicemail',     'voicemail',      'directory' ],
-	[ '/var/lib/asterisk/astdb.sqlite3',   'astdb.sqlite3',  'file' ],
+	// In a directory of its own: SQLite creates its journal next to the
+	// database, and the storage directory itself may belong to root.
+	[ '/var/lib/asterisk/astdb.sqlite3',   'db/astdb.sqlite3', 'file' ],
 	[ '/var/log/asterisk/cdr-custom',      'cdr-custom',     'directory' ],
 ];
 
@@ -68,6 +73,19 @@ function issue(message) {
 	return { section: null, option: null, message: message };
 }
 
+// The AMI secret of yunapbx-live: the one in the live manager.conf, so an
+// apply does not change it, else a new random one. yunapbx-live reads it
+// from there too.
+function ami_secret(o) {
+	let old = ami.read_secret(read_file(`${o.live}/manager.conf`));
+	if (old)
+		return old;
+	let rnd = fs.readfile('/dev/urandom', 16);
+	if (rnd == null || length(rnd) != 16)
+		die('Unable to read /dev/urandom');
+	return join('', map(split(rnd, ''), (c) => sprintf('%02x', ord(c))));
+}
+
 // Router facts plus warnings about them, given the validated model.
 function netinfo(o, model, warnings) {
 	let net = gather_netinfo(o);
@@ -76,6 +94,13 @@ function netinfo(o, model, warnings) {
 	if (net.wan_private && !model.sip.external_address)
 		push(warnings, { section: 'sip', option: 'external_address',
 			message: 'The WAN address of this router is private, so it is behind another NAT device. Set the public address if phones or SIP providers outside your network must reach the PBX.' });
+	net.ami_secret = ami_secret(o);
+	let t = tls.read_files(model, o.root);
+	if (t?.error)
+		push(warnings, { section: 'sip', option: 'tls_cert',
+			message: `${t.error}; SIP over TLS is disabled` });
+	else
+		net.tls = t;
 	return net;
 }
 
@@ -163,6 +188,14 @@ function setup_storage(o, model, warnings) {
 			mkdir_p(real, 488);  // 0750
 			chown_names(real, 'asterisk:asterisk');
 		}
+		else if (!is_dir(fs.dirname(real))) {
+			mkdir_p(fs.dirname(real), 488);
+			chown_names(fs.dirname(real), 'asterisk:asterisk');
+		}
+		// Earlier versions kept the database directly in the storage.
+		let legacy = `${o.root}${storage}/${fs.basename(l[1])}`;
+		if (legacy != real && fs.lstat(legacy)?.type == 'file' && fs.lstat(real) == null)
+			move(legacy, real);
 		if (fs.readlink(path) == target)
 			continue;
 
@@ -240,7 +273,10 @@ export function render_to(opts, dir) {
 	if (length(v.errors))
 		return { errors: v.errors, warnings: v.warnings };
 	mkdir_p(dir);
-	let files = render(v.model, netinfo(o, v.model, v.warnings));
+	let net = netinfo(o, v.model, v.warnings);
+	// Deterministic output (golden tests); apply generates the real one.
+	net.ami_secret = 'set-by-apply';
+	let files = render(v.model, net);
 	for (let name in sort(keys(files)))
 		write_file(`${dir}/${name}`, files[name], 420);  // 0644
 	return { errors: [], warnings: v.warnings, files: sort(keys(files)) };
@@ -289,6 +325,14 @@ function new_report(action) {
 	};
 }
 
+// files: names that differ between the old and the new generated set.
+function tls_replaced(o, files) {
+	for (let n in files)
+		if (match(n, /^tls-[0-9a-f]+\.crt$/) && !fs.access(`${o.live}/${n}`))
+			return true;
+	return false;
+}
+
 function do_reload(o, report, files) {
 	if (!o.reload || !length(files))
 		return true;
@@ -302,6 +346,19 @@ function do_reload(o, report, files) {
 	let results = asterisk.reload(o.asterisk, files);
 	for (let r in results)
 		push(report.reload, r);
+	if ('logger.conf' in files)
+		restore_sip_channel({ asterisk: o.asterisk });
+	// A replaced (renewed) or removed TLS certificate: the reload rebuilt the
+	// transport, but connections phones opened before stay up and Asterisk
+	// can no longer send on them. A restart closes them and phones connect
+	// again; it waits for calls in progress to end.
+	if (tls_replaced(o, files)) {
+		let r = asterisk.rx(o.asterisk, 'core restart when convenient');
+		push(report.reload, { file: 'tls', command: 'core restart when convenient',
+			ok: r.code == 0, output: trim(r.output ?? '') });
+		push(report.warnings, { section: 'sip', option: 'tls_cert',
+			message: 'Asterisk restarts as soon as no calls are active, to use the new TLS certificate' });
+	}
 	return length(filter(results, (r) => !r.ok)) == 0;
 }
 
@@ -425,9 +482,11 @@ export function generated_files(opts) {
 // Generated files are shown in LuCI, also to read-only users: never
 // include passwords or voicemail PINs.
 function redact(name, content) {
-	content = replace(content, /(^|\n)(password *= *)[^\n]*/g, '$1$2********');
+	content = replace(content, /(^|\n)((password|secret) *= *)[^\n]*/g, '$1$2********');
 	if (name == 'msmtprc')
 		content = replace(content, /(^|\n)password [^\n]*/g, '$1password ********');
+	if (match(name, /\.key$/))
+		return '(private key not shown)\n';
 	if (name == 'voicemail.conf')
 		content = replace(content, /(^|\n)([0-9]+ => )[0-9]+,/g, '$1$2****,');
 	return content;
