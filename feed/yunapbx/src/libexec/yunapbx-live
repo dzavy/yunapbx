@@ -26,6 +26,13 @@ const MANAGER_CONF = getenv('YUNAPBX_MANAGER_CONF') ?? '/var/etc/yunapbx/manager
 const MIN_INTERVAL = 1000;   // ms between two rounds of queries
 const QUERY_TIMEOUT = 10000; // ms before a round of queries is given up
 const MODEL_MAX_AGE = 60;    // s; also reloaded after every Reload event
+// Written by every yunapbx-gen apply: the model is read again after one.
+const APPLY_REPORT = '/var/run/yunapbx/last_apply.json';
+// ms; queries again without events, for what changes without them
+// (round-trip times, GSM signal).
+const REFRESH_INTERVAL = 10000;
+// Today's call counters, kept across restarts of the service.
+const TODAY_FILE = getenv('YUNAPBX_TODAY_FILE') ?? '/var/run/yunapbx-live.today.json';
 
 let state = {
 	sock: null, handle: null, read: null,
@@ -33,10 +40,11 @@ let state = {
 	round: null,           // { pending: { id: [ key, collector ] }, timer }
 	stale: true, refresh_timer: null, last_round: 0,
 	retry: 1000, seq: 0,
-	model: null, model_time: 0,
+	model: null, model_time: 0, applied: null,
 	snapshot: { connected: false, time: time() },
 	// Call counters since the daemon started (dashboard.tally).
 	totals: { inbound: 0, outbound: 0, internal: 0, answered: 0, unanswered: 0, trunk: {}, since: time() },
+	today: null,
 	active: {},
 };
 
@@ -54,7 +62,9 @@ function now_ms() {
 }
 
 function model() {
-	if (!state.model || time() - state.model_time > MODEL_MAX_AGE) {
+	let applied = fs.stat(APPLY_REPORT)?.mtime;
+	if (!state.model || time() - state.model_time > MODEL_MAX_AGE || applied != state.applied) {
+		state.applied = applied;
 		try {
 			state.model = load_model() ?? state.model;
 		}
@@ -64,6 +74,24 @@ function model() {
 		state.model_time = time();
 	}
 	return state.model;
+}
+
+function today_date() {
+	let t = localtime();
+	return sprintf('%04d-%02d-%02d', t.year, t.mon, t.mday);
+}
+
+// The counters of today (local time), new at midnight.
+function today() {
+	let date = today_date();
+	if (state.today?.date != date) {
+		let saved = json(fs.readfile(TODAY_FILE) ?? 'null');
+		state.today = (saved?.date == date) ? saved : {
+			date: date, since: time(),
+			inbound: 0, outbound: 0, internal: 0, answered: 0, unanswered: 0, trunk: {},
+		};
+	}
+	return state.today;
 }
 
 function send(text) {
@@ -91,10 +119,10 @@ function query() {
 	state.stale = false;
 	state.last_round = now_ms();
 	let pending = {};
-	for (let q in dashboard.QUERIES) {
+	for (let q in dashboard.queries(model())) {
 		let id = `q${++state.seq}`;
-		pending[id] = [ q[0], ami.collector() ];
-		if (!send(ami.action(q[1], id)))
+		pending[id] = [ q[0], ami.collector(), q[3] ];
+		if (!send(ami.action(q[1], id, q[2])))
 			return disconnect('send failed');
 	}
 	state.round = {
@@ -114,14 +142,19 @@ function schedule() {
 function finish_round() {
 	let lists = {};
 	for (let id, p in state.round.pending)
-		lists[p[0]] = p[1].items;
+		lists[p[0]] = p[2] ? (p[1].response?.Response == 'Success' ? [ p[1].response ] : []) : p[1].items;
 	state.round.timer.cancel();
 	state.round = null;
 	let m = model();
 	if (m) {
 		let s = dashboard.build(m, lists, time());
 		s.connected = true;
-		s.totals = dashboard.tally(state.totals, state.active, s.calls);
+		let day = today(), before = day.inbound + day.outbound + day.internal;
+		dashboard.tally([ state.totals, day ], state.active, s.calls);
+		if (day.inbound + day.outbound + day.internal != before)
+			fs.writefile(TODAY_FILE, sprintf('%J', day));
+		s.totals = state.totals;
+		s.today = day;
 		state.snapshot = s;
 	}
 	if (state.stale)
@@ -194,6 +227,14 @@ connect = function() {
 };
 
 uloop.init();
+// Refresh now and then even without events.
+let refresh;
+refresh = function() {
+	state.stale = true;
+	schedule();
+	uloop.timer(REFRESH_INTERVAL, refresh);
+};
+uloop.timer(REFRESH_INTERVAL, refresh);
 let conn = ubus.connect();
 if (!conn)
 	die('Unable to connect to ubus');

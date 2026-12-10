@@ -5,15 +5,37 @@
 // lists are the events each query returned.
 'use strict';
 
-// [ key, action ]: what yunapbx-live asks after each burst of events.
-export const QUERIES = [
-	[ 'channels',      'CoreShowChannels' ],
-	[ 'queues',        'QueueStatus' ],
-	[ 'rooms',         'ConfbridgeListRooms' ],
-	[ 'parked',        'ParkedCalls' ],
-	[ 'hints',         'ExtensionStateList' ],
-	[ 'registrations', 'PJSIPShowRegistrationsOutbound' ],
-];
+// [ key, action, fields, single ]: what yunapbx-live asks after each burst
+// of events (and every few seconds, for what changes without events:
+// round-trip times, signal strength). single: the answer is one response,
+// not a list of events.
+export function queries(m) {
+	let q = [
+		[ 'channels',      'CoreShowChannels' ],
+		[ 'queues',        'QueueStatus' ],
+		[ 'rooms',         'ConfbridgeListRooms' ],
+		[ 'parked',        'ParkedCalls' ],
+		[ 'hints',         'ExtensionStateList' ],
+		[ 'registrations', 'PJSIPShowRegistrationsOutbound' ],
+		[ 'contacts',      'PJSIPShowContacts' ],
+		[ 'db',            'DBGetTree', { Family: 'YUNA' } ],
+		[ 'core',          'CoreStatus', null, true ],
+		[ 'settings',      'CoreSettings', null, true ],
+	];
+	let dongle = false;
+	for (let t in (m?.trunk ?? [])) {
+		if (!t.enabled)
+			continue;
+		if (t.mode == 'dongle')
+			dongle = true;
+		else
+			// The trunk's contact (static, so not in PJSIPShowContacts).
+			push(q, [ `endpoint:${t['.name']}`, 'PJSIPShowEndpoint', { Endpoint: `trunk-${t['.name']}` } ]);
+	}
+	if (dongle)
+		push(q, [ 'dongles', 'DongleShowDevices' ]);
+	return q;
+};
 
 // Events that are answers to our own queries never trigger a new query
 // (they carry our ActionID); these never change what the page shows.
@@ -59,6 +81,35 @@ function dialled(ch) {
 	let m = match(ch.ApplicationData ?? '', /^PJSIP\/([^@&,]+)@trunk-/) ??
 		match(ch.ApplicationData ?? '', /^Dongle\/[^\/&,]+\/([^&,]+)/);
 	return m ? m[1] : null;
+}
+
+// Qualify result of a contact: reachable, unreachable or null (not
+// qualified), and the round trip in ms.
+function health(c) {
+	let st = { Reachable: 'reachable', Unreachable: 'unreachable' }[c.Status] ?? null;
+	let us = match(c.RoundtripUsec ?? '', /^[0-9]+$/) ? int(c.RoundtripUsec) : null;
+	return { status: st, rtt: (st == 'reachable' && us != null) ? int((us + 50) / 100) / 10.0 : null };
+}
+
+// chan_dongle's RSSI: "17, -79 dBm" (the modem's 0..31 scale; 99 unknown).
+// signal: 0..4 bars.
+function gsm_signal(text) {
+	let m = match(text ?? '', /^([0-9]+)/);
+	let rssi = m ? int(m[1]) : null;
+	if (rssi == null || rssi > 31)
+		return { rssi: null, dbm: null, signal: 0 };
+	let bars = (rssi < 2) ? 0 : (rssi < 10) ? 1 : (rssi < 15) ? 2 : (rssi < 20) ? 3 : 4;
+	return { rssi: rssi, dbm: -113 + 2 * rssi, signal: bars };
+}
+
+// A date and time from CoreStatus (local time) as a Unix time.
+function epoch(date, tm) {
+	let d = match(date ?? '', /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/);
+	let t = match(tm ?? '', /^([0-9]{2}):([0-9]{2}):([0-9]{2})$/);
+	if (!d || !t)
+		return null;
+	return timelocal({ year: int(d[1]), mon: int(d[2]), mday: int(d[3]),
+		hour: int(t[1]), min: int(t[2]), sec: int(t[3]) });
 }
 
 // Who is behind a channel: { kind: phone|trunk|other, id, label }.
@@ -194,7 +245,8 @@ function build_calls(idx, channels) {
 // voicemail or an announcement). totals: { inbound, outbound, internal,
 // answered, unanswered, trunk: { <name>: { inbound, outbound } } };
 // active: { <call id>: what is known so far }, kept between rounds. Calls
-// shorter than a round of queries (about a second) are not seen.
+// shorter than a round of queries (about a second) are not seen. totals
+// can also be a list of such counters, all counted alike.
 export function tally(totals, active, calls) {
 	let seen = {};
 	for (let c in calls) {
@@ -215,21 +267,23 @@ export function tally(totals, active, calls) {
 		if (seen[id])
 			continue;
 		delete active[id];
-		totals[a.direction] = (totals[a.direction] ?? 0) + 1;
-		if (a.answered)
-			totals.answered = (totals.answered ?? 0) + 1;
-		else
-			totals.unanswered = (totals.unanswered ?? 0) + 1;
-		if (a.trunk) {
-			totals.trunk ??= {};
-			let t = totals.trunk[a.trunk] ??= { inbound: 0, outbound: 0 };
-			t[a.direction]++;
+		for (let tot in (type(totals) == 'array' ? totals : [ totals ])) {
+			tot[a.direction] = (tot[a.direction] ?? 0) + 1;
+			if (a.answered)
+				tot.answered = (tot.answered ?? 0) + 1;
+			else
+				tot.unanswered = (tot.unanswered ?? 0) + 1;
+			if (a.trunk) {
+				tot.trunk ??= {};
+				let t = tot.trunk[a.trunk] ??= { inbound: 0, outbound: 0 };
+				t[a.direction]++;
+			}
 		}
 	}
 	return totals;
 };
 
-// m: validated model; lists: { <QUERIES key>: [ events ] }.
+// m: validated model; lists: { <queries() key>: [ events ] }.
 export function build(m, lists, now) {
 	let idx = { phone: {}, trunk: {}, rg: {}, conf: {}, parked: {} };
 	for (let p in (lists.parked ?? []))
@@ -250,11 +304,43 @@ export function build(m, lists, now) {
 	// Phones: device state through the dialplan hints in yuna-int.
 	let phones = {};
 	for (let n, ph in idx.phone)
-		phones[ph['.name']] = { number: n, label: ph.name, state: 'offline' };
+		phones[ph['.name']] = {
+			number: n, label: ph.name, state: 'offline',
+			contacts: [], dnd: false, forward: null,
+		};
 	for (let h in (lists.hints ?? [])) {
 		let ph = (h.Context == 'yuna-int') ? idx.phone[h.Exten] : null;
 		if (ph)
 			phones[ph['.name']].state = phone_state(h.Status);
+	}
+	// Registrations (the endpoint of a phone is its number).
+	for (let c in (lists.contacts ?? [])) {
+		let ph = (c.Event == 'ContactList') ? idx.phone[c.Endpoint] : null;
+		if (!ph)
+			continue;
+		let h = health(c);
+		let exp = int(c.ExpirationTime);
+		push(phones[ph['.name']].contacts, {
+			address: value(c.ViaAddr) ? `${c.ViaAddr}${value(c.ViaPort) ? ':' + c.ViaPort : ''}` : null,
+			user_agent: value(c.UserAgent),
+			status: h.status, rtt: h.rtt,
+			expires: (exp > 0 && now) ? max(0, exp - now) : null,
+		});
+	}
+	// Do not disturb and call forwarding: AstDB YUNA/<dnd|cfu|cfb|cfna>/<number>.
+	const FORWARD = { cfu: 'always', cfb: 'busy', cfna: 'noanswer' };
+	for (let e in (lists.db ?? [])) {
+		let k = match(e.Key ?? '', /^\/YUNA\/(dnd|cfu|cfb|cfna)\/(.+)$/);
+		let ph = k ? idx.phone[k[2]] : null;
+		if (!ph)
+			continue;
+		let p = phones[ph['.name']];
+		if (k[1] == 'dnd')
+			p.dnd = true;
+		else if (value(e.Val)) {
+			p.forward ??= {};
+			p.forward[FORWARD[k[1]]] = e.Val;
+		}
 	}
 
 	// Trunks: registration (register mode) and calls on them.
@@ -262,8 +348,41 @@ export function build(m, lists, now) {
 	for (let name, t in idx.trunk)
 		trunks[name] = {
 			label: t.name, mode: t.mode ?? 'register',
+			enabled: t.enabled != false,
 			registration: null, calls: 0,
+			// max_calls; a GSM modem carries one call.
+			capacity: (t.mode == 'dongle') ? 1 : (t.max_calls ?? null),
+			usage: null,
+			status: null, rtt: null,
 		};
+	for (let key, list in lists) {
+		let t = match(key, /^endpoint:(.+)$/);
+		if (!t || !trunks[t[1]])
+			continue;
+		for (let e in list)
+			if (e.Event == 'ContactStatusDetail') {
+				let h = health(e);
+				trunks[t[1]].status = h.status;
+				trunks[t[1]].rtt = h.rtt;
+			}
+	}
+	for (let d in (lists.dongles ?? [])) {
+		if (d.Event != 'DongleDeviceEntry' || !trunks[d.Device])
+			continue;
+		// No modem, no signal (chan_dongle still says 0).
+		let sig = gsm_signal((d.State == 'Not connected') ? null : d.RSSI);
+		trunks[d.Device].gsm = {
+			state: value(d.State),
+			registration: (d.GSMRegistrationStatus == 'Unknown') ? null : value(d.GSMRegistrationStatus),
+			operator: (d.ProviderName == 'NONE') ? null : value(d.ProviderName),
+			mode: (d.Mode == 'No Service') ? null : value(d.Mode),
+			submode: (d.Submode == 'No service') ? null : value(d.Submode),
+			rssi: sig.rssi, dbm: sig.dbm, signal: sig.signal,
+			voice: d.Voice == 'Yes', sms: d.SMS == 'Yes',
+			manufacturer: value(d.Manufacturer), model: value(d.Model),
+			number: (d.SubscriberNumber == 'Unknown') ? null : value(d.SubscriberNumber),
+		};
+	}
 	for (let r in (lists.registrations ?? [])) {
 		// The list also has AuthDetail events (same ObjectName, no Status).
 		if (r.Event != 'OutboundRegistrationDetail')
@@ -277,6 +396,9 @@ export function build(m, lists, now) {
 		if (p.kind == 'trunk')
 			trunks[p.id].calls++;
 	}
+	for (let name, t in trunks)
+		if (t.capacity)
+			t.usage = min(100, int((t.calls * 100 + int(t.capacity / 2)) / t.capacity));
 
 	// Ring groups (queues rg-<name>): members and waiting callers.
 	let queues = {};
@@ -329,8 +451,18 @@ export function build(m, lists, now) {
 		});
 	parked = sort(parked, (a, b) => int(a.space) - int(b.space));
 
+	// Asterisk itself.
+	let core = (lists.core ?? [])[0] ?? {}, settings = (lists.settings ?? [])[0] ?? {};
+	let pbx = {
+		version: value(settings.AsteriskVersion),
+		started: epoch(core.CoreStartupDate, core.CoreStartupTime),
+		reloaded: epoch(core.CoreReloadDate, core.CoreReloadTime),
+		processed: (core.CoreProcessedCalls != null) ? int(core.CoreProcessedCalls) : null,
+	};
+
 	return {
 		time: now,
+		pbx: pbx,
 		calls: calls,
 		phones: phones,
 		trunks: trunks,

@@ -211,6 +211,8 @@ function check_trunks(model, err, warn) {
 				err(n, 'imei', `is already used by trunk "${imeis[t.imei]}"`);
 			else
 				imeis[t.imei] = n;
+			if (t.max_calls != null)
+				warn(n, 'max_calls', 'a GSM modem carries one call at a time; ignored');
 			if (!model.modules?.dongle && t.enabled) {
 				warn(n, 'mode', 'the yunapbx-dongle package is not installed; trunk disabled');
 				t.enabled = false;

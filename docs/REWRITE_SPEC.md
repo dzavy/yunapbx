@@ -114,7 +114,7 @@ LuCI view (JS) ──uci set/commit──▶ /etc/config/yunapbx
 | `pjsip.conf` | transport(s), phone endpoints/auths/aors, trunk registrations/endpoints/identify |
 | `tls-<hash>.crt`, `tls-<hash>.key` | copies of the TLS certificate and key (§3.3), 0640 root:asterisk |
 | `rtp.conf` | RTP port range |
-| `manager.conf` | AMI for `yunapbx-live` (§4.4): localhost only, one user `yunapbx-live` with a random secret (kept across applies, shown masked in LuCI), read `call,agent,system`, write `call,reporting`; 0640 root:asterisk |
+| `manager.conf` | AMI for `yunapbx-live` (§4.4): localhost only, one user `yunapbx-live` with a random secret (kept across applies, shown masked in LuCI), read `call,agent,system`, write `call,reporting,system` (`system` for the contact and endpoint queries); 0640 root:asterisk |
 | `logger.conf` | notices, warnings, errors and security events to syslog (`local0`): `logread`, LuCI's System Log and OpenWrt's remote syslog setting. No log files in RAM; `queue_log` off. |
 | `extensions.conf` | full dialplan (§5) |
 | `voicemail.conf` | mailboxes, email settings |
@@ -272,10 +272,17 @@ config trunk 'provider1'
     option from_domain    ''
     option user_eq_phone  '0'
     option qualify        '60'           # seconds, 0 = off
+    option max_calls      ''             # simultaneous calls, both directions; unset = no limit
     option cid_normalize  '1'            # +CC… / 00CC… → national format (§5.3)
     option inbound        'did'          # did = use incoming routes | dest = send everything to 'inbound_dest'
     option inbound_dest   'ivr:main'
 ```
+
+**Capacity** (`max_calls`): the channels the provider allows, incoming and outgoing together.
+- Every call on a trunk joins `GROUP(yuna-trunk)=<trunk>`: incoming calls in `tr-<trunk>-main`, outgoing ones on the trunk channel (`yuna-predial`).
+- An outgoing call skips a trunk whose `GROUP_COUNT` has reached `max_calls` and goes on to the route's next trunk, as if the trunk were unavailable. Incoming calls are not refused; the provider enforces its own limit.
+- A GSM modem carries one call; `max_calls` on one is ignored with a warning.
+- Status → Telephony and the statistics show the share in use.
 
 **GSM dongles** (`yunapbx-dongle` only) are trunks with `mode 'dongle'`, so routes, emergency numbers and incoming destinations treat them like any trunk:
 
@@ -291,7 +298,7 @@ config trunk 'gsm'
     list   sms_email      'office@example.com'
 ```
 
-- Calls go out with `Dial(Dongle/<trunk>/<number>)`. The network sets the caller ID, so the caller ID options do not apply. When the modem is missing, the route goes on to its next trunk.
+- Calls go out with `Dial(Dongle/<trunk>/<number>,,b(yuna-predial…))`. The network sets the caller ID, so the caller ID options do not apply. When the modem is missing, the route goes on to its next trunk.
 - Received SMS and USSD replies go to `sms`/`ussd` in `tr-<trunk>-in`. `/usr/libexec/yunapbx/sms-in` gets the text base64-encoded; only base64 and dial characters reach the shell. It runs as the asterisk user and cannot read UCI, so the generator writes its settings to `/var/etc/yunapbx/yunapbx-sms.json`.
 - Every message goes to `<storage or /etc/yunapbx>/sms/sms.log`: JSON lines, mode 0640, cut to the newest 500 lines once it reaches 256 KiB. SMS (not USSD) are also e-mailed to `sms_email` through the voicemail mailer.
 - The SMS page lists the log and sends SMS and USSD codes (`dongle sms` / `dongle ussd`, with the text as one quoted CLI argument).
@@ -587,22 +594,30 @@ Feature codes have built-in defaults and are overridable in `config features 'fe
 
 - **Service:** `/usr/libexec/yunapbx/yunapbx-live`, a procd instance of `/etc/init.d/yunapbx`, written in ucode (`socket`, `uloop`, `ubus`).
   - It keeps one AMI connection and reconnects by itself (1–5 s) when Asterisk restarts.
-  - AMI events (channels, queues, registrations, device state) only mark the state as stale. The list actions in `dashboard.uc` then run again, **at most once a second**: `CoreShowChannels`, `QueueStatus`, `ConfbridgeListRooms`, `ParkedCalls`, `ExtensionStateList` (the hints in `yuna-int`) and `PJSIPShowRegistrationsOutbound`.
+  - AMI events (channels, queues, registrations, device state) only mark the state as stale. The queries of `dashboard.uc` then run again, **at most once a second**, and every 10 s without events (round-trip times and signal strength change without them):
+    - `CoreShowChannels`, `QueueStatus`, `ConfbridgeListRooms`, `ParkedCalls`, `ExtensionStateList` (the hints in `yuna-int`), `PJSIPShowRegistrationsOutbound`;
+    - `PJSIPShowContacts` (phones), `PJSIPShowEndpoint` for each SIP trunk (its static contact is not in the contact list), `DBGetTree` of family `YUNA` (DND and forwarding), `CoreStatus`, `CoreSettings`;
+    - `DongleShowDevices` when there are GSM modems.
+  - The configuration is read again after every apply (`/var/run/yunapbx/last_apply.json` changed) and at least once a minute.
   - The last snapshot is served as ubus `yunapbx.live` `snapshot`. LuCI's read-only ACL can call it.
 - **Snapshot:**
   - calls grouped by `Linkedid`, without Local channels: from, to (phone, trunk, ring group, conference, parking space, mailbox), state (talking, ringing, dialing, queue, conference, parked, voicemail, ivr…) and duration;
-  - phone state from the hints (idle, in use, busy, ringing, on hold, offline);
-  - trunk registration and the calls on each trunk;
+  - phone state from the hints (idle, in use, busy, ringing, on hold, offline); for each registration the address, the phone's software (User-Agent), qualify status and round trip; DND and call forwarding;
+  - trunk registration, qualify status and round trip, the calls on each trunk and, with a capacity (`max_calls`; 1 for a GSM modem), the share in use;
+  - GSM modems: state, network registration, operator, network mode, signal (RSSI 0–31 → dBm → 0–4 bars; none while the modem is not connected), number, model;
+  - Asterisk version, start and last reload time, calls handled since start;
   - ring groups with members, waiting callers and answered/abandoned counts;
   - conferences with participants;
   - parked calls with space and time left.
-- **LuCI:** Status → Telephony polls the snapshot every 2 s, and durations count up in the browser in between. A card on Status → Overview shows the totals; it is hidden without permission.
+- **LuCI:** Status → Telephony polls the snapshot every 2 s, and durations count up in the browser in between. The phone list is folded (one summary line) since there can be many phones; it stays open across refreshes once opened. A card on Status → Overview shows the totals, calls today and each modem's signal; it is hidden without permission.
 - **Call counters:** the snapshot also has `totals`, the calls that have ended since the service started. Each call is counted once, when it ends, with what was known about it at any point:
   - direction: inbound (from a trunk), outbound (to a trunk) or internal;
   - its trunk;
   - answered (talked to a person) or not.
 
   Calls shorter than one round of queries (about a second) are not counted.
+
+  `today` counts the same since local midnight. It is kept in `/var/run/yunapbx-live.today.json`, so a restart of the service does not reset it; a reboot does.
 
 ### 4.5 Statistics (`yunapbx-statistics`)
 
@@ -618,7 +633,7 @@ Historical graphs reuse luci-app-statistics (collectd + RRD) instead of a second
   |---|---|---|
   | `calls` | active, parked | inbound, outbound, internal, answered, unanswered |
   | `phones` | online, busy | |
-  | `trunk-<name>` | calls; registered (register mode only) | inbound, outbound |
+  | `trunk-<name>` | calls; registered (register mode only); `percent-usage` (with a capacity); rssi in dBm (connected GSM modems) | inbound, outbound |
   | `ringgroup-<name>` | waiting, holdtime | completed, abandoned (Asterisk's queue counters) |
   | `conferences` | participants | |
 

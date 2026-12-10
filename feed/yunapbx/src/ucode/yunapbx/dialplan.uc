@@ -71,20 +71,29 @@ function ctx_rec(rec) {
 }
 
 // Dial ${num} through each trunk in turn; try the next one only if the
-// trunk is unavailable. Jumps to label 'done' after a real attempt.
-// rec: record when the calling phone records its outgoing calls.
+// trunk is unavailable or full (max_calls). Jumps to label 'done' after a
+// real attempt. rec: record when the calling phone records its outgoing
+// calls. Calls on a trunk are counted in GROUP(yuna-trunk): the outgoing
+// channel joins it in yuna-predial, an incoming one in tr-<t>-main.
 function dial_trunks(trunks, route_cid, rec) {
 	let out = [];
 	if (rec)
 		push(out, REC_OUT);
+	let i = 0;
 	for (let t in trunks) {
-		push(out, `Set(CDR(yuna_trunk)=${t['.name']})`);
+		let n = t['.name'], next = `next${++i}`;
+		let full = (t.mode != 'dongle' && t.max_calls != null);
+		if (full)
+			push(out, `GotoIf($[\${GROUP_COUNT(${n}@yuna-trunk)} >= ${t.max_calls}]?${next})`);
+		push(out, `Set(CDR(yuna_trunk)=${n})`);
 		if (t.mode == 'dongle')
 			// The network sets the caller ID of a SIM.
-			push(out, `Dial(Dongle/${t['.name']}/\${num})`);
+			push(out, `Dial(Dongle/${n}/\${num},,b(yuna-predial^s^1(,,${n})))`);
 		else
-			push(out, `Dial(PJSIP/\${num}@trunk-${t['.name']},,b(yuna-predial^s^1(${cid_expr(t, route_cid)},${t.cid_name ?? ''})))`);
+			push(out, `Dial(PJSIP/\${num}@trunk-${n},,b(yuna-predial^s^1(${cid_expr(t, route_cid)},${t.cid_name ?? ''},${n})))`);
 		push(out, 'GotoIf($["${DIALSTATUS}" != "CHANUNAVAIL" & "${DIALSTATUS}" != "CONGESTION"]?done)');
+		if (full)
+			push(out, [ next, 'NoOp()' ]);
 	}
 	push(out, 'Congestion(5)');
 	push(out, [ 'done', 'Return()' ]);
@@ -102,8 +111,10 @@ function ctx_sms_in() {
 
 function ctx_predial() {
 	return section('yuna-predial', [
-		'; Runs on the outgoing trunk channel. ARG1: caller ID number, ARG2: name.',
+		'; Runs on the outgoing trunk channel. ARG1: caller ID number, ARG2: name,',
+		'; ARG3: the trunk (counts its calls).',
 		...exten('s', [
+			'Set(GROUP(yuna-trunk)=${ARG3})',
 			'ExecIf($[${LEN(${ARG1})}]?Set(CONNECTEDLINE(num,i)=${ARG1}))',
 			'ExecIf($[${LEN(${ARG2})}]?Set(CONNECTEDLINE(name,i)=${ARG2}))',
 			'Return()',
@@ -497,6 +508,7 @@ function trunk_contexts(m, t) {
 		'Set(CDR(yuna_dir)=in)',
 		`Set(CDR(yuna_trunk)=${n})`,
 		`Set(CDR(yuna_in_trunk)=${n})`,
+		`Set(GROUP(yuna-trunk)=${n})`,
 		`Set(CALLERID(num)=\${FILTER(${DIAL_CHARS},\${CALLERID(num)})})`,
 		...(dongle ? [] : [
 			'GotoIf($[${LEN(${YUNA_DID})}]?did)',

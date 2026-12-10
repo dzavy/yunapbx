@@ -152,6 +152,9 @@ export const SCHEMA = {
 			from_domain:    { check: C.host },
 			user_eq_phone:  { check: C.bool, type: 'bool', default: '0' },
 			qualify:        { check: uint(0, 3600), type: 'int', default: '60' },
+			// Simultaneous calls (both directions) the trunk carries; a full
+			// trunk is skipped for outgoing calls. Unset: no limit.
+			max_calls:      { check: uint(1, 999), type: 'int' },
 			cid_normalize:  { check: C.bool, type: 'bool', default: '1' },
 			transport:      { check: oneof('udp', 'tls'), default: 'udp' },
 			srtp:           { check: C.bool, type: 'bool', default: '0' },

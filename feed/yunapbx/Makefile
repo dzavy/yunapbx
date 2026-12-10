@@ -40,6 +40,7 @@ define Package/yunapbx
 	+asterisk-res-clioriginate \
 	+sox_ng \
 	+asterisk-func-db \
+	+asterisk-func-groupcount \
 	+asterisk-func-cut \
 	+asterisk-func-dialplan \
 	+asterisk-cdr \

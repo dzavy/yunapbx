@@ -60,12 +60,13 @@ function render_manager(m, net) {
 			[ 'secret', net.ami_secret ],
 			[ 'deny', '0.0.0.0/0.0.0.0' ],
 			[ 'permit', '127.0.0.1/255.255.255.255' ],
-			// Events: channels, queues, registrations. Actions: the list
-			// actions of the dashboard (CoreShowChannels, QueueStatus,
-			// ConfbridgeListRooms, ParkedCalls, ExtensionStateList,
-			// PJSIPShowRegistrationsOutbound).
+			// Events: channels, queues, registrations. Actions: the
+			// queries of the dashboard (dashboard.uc); PJSIPShowContacts
+			// and PJSIPShowEndpoint need system. Only root and the
+			// asterisk group can read the secret, and they control
+			// Asterisk anyway.
 			[ 'read', 'call,agent,system' ],
-			[ 'write', 'call,reporting' ],
+			[ 'write', 'call,reporting,system' ],
 		]),
 	]);
 }

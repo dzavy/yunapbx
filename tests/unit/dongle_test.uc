@@ -34,6 +34,10 @@ ok(has(v.errors, 'gsm3', 'imei'), 'IMEI required');
 ok(has(v.errors, 'sip', 'host'), 'SIP trunks still need a host');
 v = validate(conf([ 'gsm4', 'trunk', { name: 'Four', mode: 'dongle', imei: '1234', rxgain: '-21' } ]), { modules: { dongle: true } });
 ok(has(v.errors, 'gsm4', 'imei') && has(v.errors, 'gsm4', 'rxgain'), 'IMEI and gain checked');
+v = validate(conf([ 'gsm5', 'trunk', { name: 'Five', mode: 'dongle', imei: '358123456789014', max_calls: '2' } ]), { modules: { dongle: true } });
+ok(!length(v.errors) && has(v.warnings, 'gsm5', 'max_calls'), 'a modem carries one call: max_calls ignored with a warning');
+v = validate(conf([ 'sip2', 'trunk', { name: 'SIP', mode: 'ip', host: '192.0.2.1', max_calls: '0' } ]), { modules: { dongle: true } });
+ok(has(v.errors, 'sip2', 'max_calls'), 'max_calls at least 1');
 
 let m = validate(conf([ 'off', 'trunk', { name: 'Off', mode: 'dongle', imei: '358123456789013', enabled: '0' } ]),
 	{ modules: { dongle: true } }).model;

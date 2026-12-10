@@ -1,0 +1,454 @@
+Asterisk Call Manager/12.0.0
+Response: Success
+ActionID: login
+Message: Authentication accepted
+
+Response: Success
+ActionID: cap-DongleShowDevices
+EventList: start
+Message: Device status list will follow
+
+Event: DongleDeviceEntry
+ActionID: cap-DongleShowDevices
+Device: gsm
+AudioSetting: 
+DataSetting: 
+IMEISetting: 358123456789012
+IMSISetting: 
+ChannelLanguage: en
+Context: tr-gsm-in
+Exten: s
+Group: 0
+RXGain: 0
+TXGain: 0
+U2DIAG: -1
+UseCallingPres: Yes
+DefaultCallingPres: Presentation Allowed, Passed Screen
+AutoDeleteSMS: Yes
+DisableSMS: No
+ResetDongle: Yes
+CallWaitingSetting: auto
+DTMF: relax
+MinimalDTMFGap: 45
+MinimalDTMFDuration: 80
+MinimalDTMFInterval: 200
+State: Not connected
+AudioState: 
+DataState: 
+Voice: No
+SMS: No
+Manufacturer: 
+Model: 
+Firmware: 
+IMEIState: 
+IMSIState: 
+GSMRegistrationStatus: Unknown
+RSSI: 0, <= -113 dBm
+Mode: No Service
+Submode: No service
+ProviderName: NONE
+LocationAreaCode: 
+CellID: 
+SubscriberNumber: Unknown
+SMSServiceCenter: 
+TasksInQueue: 0
+CommandsInQueue: 0
+CallWaitingState: Disabled
+CurrentDeviceState: stop
+DesiredDeviceState: start
+CallsChannels: 0
+Active: 0
+Held: 0
+Dialing: 0
+Alerting: 0
+Incoming: 0
+Waiting: 0
+Releasing: 0
+Initializing: 0
+
+Event: DongleDeviceEntry
+ActionID: cap-DongleShowDevices
+Device: gsmfwd
+AudioSetting: 
+DataSetting: 
+IMEISetting: 358123456789013
+IMSISetting: 
+ChannelLanguage: en
+Context: tr-gsmfwd-in
+Exten: s
+Group: 0
+RXGain: 0
+TXGain: 0
+U2DIAG: -1
+UseCallingPres: Yes
+DefaultCallingPres: Presentation Allowed, Passed Screen
+AutoDeleteSMS: Yes
+DisableSMS: No
+ResetDongle: Yes
+CallWaitingSetting: auto
+DTMF: relax
+MinimalDTMFGap: 45
+MinimalDTMFDuration: 80
+MinimalDTMFInterval: 200
+State: Not connected
+AudioState: 
+DataState: 
+Voice: No
+SMS: No
+Manufacturer: 
+Model: 
+Firmware: 
+IMEIState: 
+IMSIState: 
+GSMRegistrationStatus: Unknown
+RSSI: 0, <= -113 dBm
+Mode: No Service
+Submode: No service
+ProviderName: NONE
+LocationAreaCode: 
+CellID: 
+SubscriberNumber: Unknown
+SMSServiceCenter: 
+TasksInQueue: 0
+CommandsInQueue: 0
+CallWaitingState: Disabled
+CurrentDeviceState: stop
+DesiredDeviceState: start
+CallsChannels: 0
+Active: 0
+Held: 0
+Dialing: 0
+Alerting: 0
+Incoming: 0
+Waiting: 0
+Releasing: 0
+Initializing: 0
+
+Event: DongleShowDevicesComplete
+ActionID: cap-DongleShowDevices
+EventList: Complete
+ListItems: 2
+
+Response: Success
+ActionID: cap-PJSIPShowContacts
+EventList: start
+Message: A listing of Contacts follows, presented as ContactList events
+
+Event: ContactList
+ActionID: cap-PJSIPShowContacts
+ObjectType: contact
+ObjectName: 201;@7b33e32e86094fb35d5c2358d61a3e31
+ViaAddr: 127.0.0.3
+QualifyTimeout: 3.000000
+Qualify2xxOnly: false
+CallId: f254daa1-2b10-4854-9cf4-2a70a5e377b1
+RegServer: 
+PruneOnBoot: no
+Path: 
+Endpoint: 201
+ViaPort: 5070
+AuthenticateQualify: no
+Uri: sip:alice@127.0.0.3:5070
+QualifyFrequency: 60
+UserAgent: Asterisk PBX 23.1.0
+ExpirationTime: 1796895663
+OutboundProxy: 
+Status: Reachable
+RoundtripUsec: 848
+
+Event: ContactList
+ActionID: cap-PJSIPShowContacts
+ObjectType: contact
+ObjectName: 202;@fe233bd31940432ec6581ee6c2a5881b
+ViaAddr: 127.0.0.3
+QualifyTimeout: 3.000000
+Qualify2xxOnly: false
+CallId: fb46f766-b9d5-41b0-bbd0-d90171a0441f
+RegServer: 
+PruneOnBoot: no
+Path: 
+Endpoint: 202
+ViaPort: 5070
+AuthenticateQualify: no
+Uri: sip:bob@127.0.0.3:5070
+QualifyFrequency: 60
+UserAgent: Asterisk PBX 23.1.0
+ExpirationTime: 1796895668
+OutboundProxy: 
+Status: NonQualified
+RoundtripUsec: N/A
+
+Event: ContactList
+ActionID: cap-PJSIPShowContacts
+ObjectType: contact
+ObjectName: 203;@c3ae9919cc65d2299c1b295904bbf4f3
+ViaAddr: 127.0.0.3
+QualifyTimeout: 3.000000
+Qualify2xxOnly: false
+CallId: 5da5a868-cfe5-4d05-844b-d56172562804
+RegServer: 
+PruneOnBoot: yes
+Path: 
+Endpoint: 203
+ViaPort: 5071
+AuthenticateQualify: no
+Uri: sip:carol@127.0.0.3:41199;transport=TLS
+QualifyFrequency: 60
+UserAgent: Asterisk PBX 23.1.0
+ExpirationTime: 1796895687
+OutboundProxy: 
+Status: Reachable
+RoundtripUsec: 765
+
+Event: ContactListComplete
+ActionID: cap-PJSIPShowContacts
+EventList: Complete
+ListItems: 3
+
+Response: Success
+ActionID: cap-CoreStatus
+CoreStartupDate: 2026-12-10
+CoreStartupTime: 09:39:25
+CoreReloadDate: 2026-12-10
+CoreReloadTime: 09:39:49
+CoreCurrentCalls: 1
+CoreProcessedCalls: 14
+
+Response: Success
+ActionID: cap-CoreSettings
+AMIversion: 12.0.0
+AsteriskVersion: 23.1.0
+SystemName: 
+CoreMaxCalls: 0
+CoreMaxLoadAvg: 0.000000
+CoreRunUser: 
+CoreRunGroup: 
+CoreMaxFilehandles: 0
+CoreRealTimeEnabled: No
+CoreCDRenabled: Yes
+CoreHTTPenabled: No
+SoundsSearchCustomDir: No
+
+Response: Success
+ActionID: cap-DBGetTree
+EventList: start
+Message: Result will follow
+
+Event: DBGetTreeResponse
+Key: /YUNA/cfu/201
+Val: 0601234567
+ActionID: cap-DBGetTree
+
+Event: DBGetTreeResponse
+Key: /YUNA/dnd/202
+Val: 1
+ActionID: cap-DBGetTree
+
+Event: DBGetTreeComplete
+ActionID: cap-DBGetTree
+EventList: Complete
+ListItems: 2
+
+Response: Success
+ActionID: cap-PJSIPShowEndpoint
+EventList: start
+Message: Following are Events for each object associated with the Endpoint
+
+Event: EndpointDetail
+ActionID: cap-PJSIPShowEndpoint
+ObjectType: endpoint
+ObjectName: trunk-prov
+RpidImmediate: false
+Webrtc: no
+Ignore183WithoutSdp: false
+SendAoc: false
+DeviceStateBusyAt: 0
+T38UdptlMaxdatagram: 0
+CodecPrefsIncomingAnswer: prefer:pending, operation:intersect, keep:all, transcode:allow
+SecurityNegotiation: no
+DtlsRekey: 0
+NamedPickupGroup: 
+DirectMediaMethod: invite
+SendRpid: false
+PickupGroup: 
+SdpSession: Asterisk
+DtlsVerify: No
+MessageContext: 
+Tenantid: 
+Mailboxes: 
+RecordOnFeature: automixmon
+DtlsPrivateKey: 
+DtlsFingerprint: SHA-256
+OverlapContext: 
+OutgoingCallOfferPref: remote_merge
+FromDomain: 
+TimersSessExpires: 1800
+NamedCallGroup: 
+DtlsCipher: 
+MediaEncryptionOptimistic: false
+SuppressQ850ReasonHeaders: false
+Aors: trunk-prov
+IdentifyBy: username,ip
+CalleridPrivacy: allowed_not_screened
+MwiSubscribeReplacesUnsolicited: no
+CosAudio: 0
+FollowEarlyMediaFork: true
+Context: tr-prov-in
+RtpSymmetric: true
+Transport: transport-udp
+MohSuggest: default
+T38Udptl: false
+FaxDetect: false
+T38BindUdptlToMediaAddress: false
+TosVideo: 0
+SrtpTag32: false
+ReferBlindProgress: true
+MaxAudioStreams: 1
+Bundle: false
+UseAvpf: false
+CallGroup: 
+SendConnectedLine: yes
+FaxDetectTimeout: 0
+SdpOwner: -
+ForceRport: true
+CalleridTag: 
+RtpTimeoutHold: 0
+SuppressMohOnSendonly: false
+UsePtime: false
+MediaAddress: 
+VoicemailExtension: 
+RtpTimeout: 0
+StirShaken: no
+SetVar: 
+ContactAcl: 
+PreferredCodecOnly: false
+GeolocOutgoingCallProfile: 
+ForceAvp: false
+RecordOffFeature: automixmon
+FromUser: 420222333444
+SendDiversion: true
+SendHistoryInfo: false
+T38UdptlIpv6: false
+ToneZone: 
+Language: en
+AllowSubscribe: true
+RtpIpv6: false
+Callerid: <unknown>
+MohPassthrough: false
+CosVideo: 0
+DtlsAutoGenerateCert: No
+AsymmetricRtpCodec: false
+GeolocIncomingCallProfile: 
+IceSupport: false
+AggregateMwi: true
+OneTouchRecording: false
+MwiFromUser: 
+RedirectMethod: user
+Accountcode: 
+CodecPrefsOutgoingAnswer: prefer:pending, operation:intersect, keep:all, transcode:allow
+Allow: (alaw|ulaw)
+RewriteContact: true
+UserEqPhone: false
+RtpEngine: asterisk
+SubscribeContext: 
+NotifyEarlyInuseRinging: false
+IncomingMwiMailbox: 
+IncomingCallOfferPref: local
+AllowUnauthenticatedOptions: false
+Auth: 
+DirectMediaGlareMitigation: none
+TrustIdInbound: false
+StirShakenProfile: 
+BindRtpToMediaAddress: false
+DisableDirectMediaOnNat: false
+MediaEncryption: no
+MediaUseReceivedTransport: false
+AllowOverlap: true
+DtmfMode: rfc4733
+OutboundAuth: trunk-prov
+TosAudio: 0
+DtlsCertFile: 
+DtlsCaPath: 
+DtlsSetup: active
+ConnectedLineMethod: invite
+G726NonStandard: false
+100rel: yes
+Timers: yes
+DirectMedia: false
+Acl: 
+TimersMinSe: 90
+TrustIdOutbound: false
+SubMinExpiry: 0
+RtcpMux: false
+MaxVideoStreams: 1
+AcceptMultipleSdpAnswers: false
+CodecPrefsIncomingOffer: prefer:pending, operation:intersect, keep:all, transcode:allow
+CodecPrefsOutgoingOffer: prefer:pending, operation:union, keep:all, transcode:allow
+TrustConnectedLine: yes
+SendPai: true
+RtpKeepalive: 0
+T38UdptlEc: none
+T38UdptlNat: false
+AllowTransfer: true
+DtlsCaFile: 
+OutboundProxy: 
+InbandProgress: false
+DeviceState: Not in use
+ActiveChannels: 0
+
+Event: AorDetail
+ActionID: cap-PJSIPShowEndpoint
+ObjectType: aor
+ObjectName: trunk-prov
+MinimumExpiration: 60
+DefaultExpiration: 3600
+QualifyTimeout: 3.000000
+Qualify2xxOnly: false
+Mailboxes: 
+SupportPath: false
+RemoveUnavailable: false
+VoicemailExtension: 
+MaxContacts: 0
+AuthenticateQualify: false
+Contacts: trunk-prov/sip:127.0.0.2:5070
+MaximumExpiration: 7200
+QualifyFrequency: 5
+RemoveExisting: false
+OutboundProxy: 
+TotalContacts: 1
+ContactsRegistered: 0
+EndpointName: trunk-prov
+
+Event: ContactStatusDetail
+ActionID: cap-PJSIPShowEndpoint
+AOR: trunk-prov
+URI: sip:127.0.0.2:5070
+UserAgent: 
+RegExpire: 0
+Status: Reachable
+RoundtripUsec: 1301
+EndpointName: trunk-prov
+ID: trunk-prov@@9681163320e65fd6a902bff36a1c946f
+AuthenticateQualify: 0
+OutboundProxy: 
+Path: 
+QualifyFrequency: 0
+QualifyTimeout: 3.000
+Qualify2xxOnly: 0
+
+Event: IdentifyDetail
+ActionID: cap-PJSIPShowEndpoint
+ObjectType: identify
+ObjectName: trunk-prov
+Match: 127.0.0.2/255.255.255.255
+MatchRequestUri: 
+SrvLookups: true
+Endpoint: trunk-prov
+MatchHeader: 
+EndpointName: trunk-prov
+
+Event: EndpointDetailComplete
+ActionID: cap-PJSIPShowEndpoint
+EventList: Complete
+ListItems: 6
+
