@@ -132,10 +132,19 @@ node tests/luci/smoke.js http://127.0.0.1:8080 /tmp/screenshots
 
 ### CI
 
-`.github/workflows/ci.yml` runs lint, host tests, integration and the LuCI
-smoke test on every push and pull request. The OpenWrt SDK build runs on
-`master`, and on other branches when a package Makefile changes; it takes
-30–45 minutes because the SDK first compiles Asterisk and its dependencies.
+`.github/workflows/ci.yml` runs once per commit: on pull requests and on
+pushes to `master` (and by hand with "Run workflow"). Lint, host tests,
+integration and the LuCI smoke test always run.
+
+The OpenWrt SDK build, and on `master` publishing the feed, runs only when
+something under `feed/` or `tools/`, or the workflow itself, changed. All
+packages are architecture-independent, so it doesn't compile their
+dependencies: `tools/runtime-depends.py` first turns `DEPENDS` into
+runtime-only `EXTRA_DEPENDS` in the CI checkout, and after the build it
+checks that every package still depends on exactly what its Makefile lists.
+Without that the SDK would compile Asterisk, LuCI and about a hundred other
+packages first, which takes about an hour. The Makefiles themselves keep
+`DEPENDS`, so a buildroot still selects the dependencies into an image.
 
 ## Command line
 

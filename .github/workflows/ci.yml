@@ -1,8 +1,12 @@
 name: CI
 
+# Once per commit: pushes to master, and pull requests. A branch without a
+# pull request gets no CI; start a run by hand (workflow_dispatch) if needed.
 on:
   push:
+    branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,6 +37,8 @@ jobs:
           for f in $(find feed/luci-app-yunapbx -name '*.js'); do
             node -e "new Function(require('fs').readFileSync(process.argv[1], 'utf8'))" "$f" && echo "ok $f"
           done
+      - name: Python syntax
+        run: python3 -m py_compile tools/*.py
       - name: JSON syntax
         run: |
           for f in $(find feed -name '*.json'); do
@@ -110,8 +116,10 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
+        # Build the packages (and on master publish the feed) only when
+        # something that goes into them changed: a docs-only change skips it.
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/master ]; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           base=${PR_BASE:-$PUSH_BEFORE}
@@ -121,7 +129,7 @@ jobs:
           fi
           changed=$(git diff --name-only "$base" HEAD)
           echo "$changed"
-          if echo "$changed" | grep -qE '^feed/[^/]+/Makefile$|^\.github/workflows/ci\.yml$'; then
+          if echo "$changed" | grep -qE '^feed/|^tools/|^\.github/workflows/ci\.yml$'; then
             echo "packaging=true" >> "$GITHUB_OUTPUT"
           else
             echo "packaging=false" >> "$GITHUB_OUTPUT"
@@ -137,6 +145,12 @@ jobs:
       # (luci-app-yunapbx is versioned by date already).
       - name: Number the build
         run: sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=${{ github.run_number }}/" feed/yunapbx/Makefile feed/yunapbx-statistics/Makefile
+      # The packages are architecture-independent scripts, but the SDK
+      # compiles everything in DEPENDS first (Asterisk, LuCI and ~100 more,
+      # about 50 minutes). Declared runtime-only, they are only recorded in
+      # the packages; the check below compares them with the Makefiles.
+      - name: Runtime-only dependencies
+        run: tools/runtime-depends.py rewrite feed "$RUNNER_TEMP/depends.json"
       - name: Build packages with the OpenWrt SDK
         uses: openwrt/gh-action-sdk@main
         env:
@@ -149,6 +163,11 @@ jobs:
           # is not a git checkout here; the lint job checks formatting instead.
           NO_SHFMT_CHECK: true
           V: s
+      - name: Check the packages' dependencies
+        run: |
+          docker run --rm -v "$PWD/bin/packages:/p:ro" alpine:edge \
+            sh -c 'apk adbdump $(find /p -path "*/yunapbx/*.apk")' > "$RUNNER_TEMP/adbdump.txt"
+          tools/runtime-depends.py check "$RUNNER_TEMP/depends.json" "$RUNNER_TEMP/adbdump.txt"
       - uses: actions/upload-artifact@v7
         with:
           name: packages
