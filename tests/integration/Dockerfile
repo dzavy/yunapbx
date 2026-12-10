@@ -14,7 +14,7 @@ COPY feed/yunapbx-statistics/Makefile /tmp/yunapbx-statistics.Makefile
 RUN mkdir -p /var/lock /var/run && \
     PKGS=$( (sed -n '/^define Package\/yunapbx\(-[a-z]*\)\{0,1\}$/,/^endef/p' /tmp/yunapbx.Makefile /tmp/yunapbx-statistics.Makefile \
             | tr ' \t\\' '\n\n\n' | sed -n 's/^+//p'; \
-         sed -n 's/^EXTRA_DEPENDS:=//p' /tmp/yunapbx-statistics.Makefile | tr ',' '\n' | awk '{ print $1 }') \
+         sed -n 's/^ *EXTRA_DEPENDS:=//p' /tmp/yunapbx-statistics.Makefile | tr ',' '\n' | awk '{ print $1 }') \
         | grep -vx yunapbx | sort -u) && \
     [ -n "$PKGS" ] && echo "package dependencies:" $PKGS && \
     TEST_PKGS="asterisk-res-clioriginate asterisk-app-milliwatt" && \

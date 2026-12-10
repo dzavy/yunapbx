@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# A source package of its own: EXTRA_DEPENDS applies to a whole Makefile.
 # collectd and luci-app-statistics are only needed on the router, so they
 # are runtime dependencies (EXTRA_DEPENDS); as DEPENDS the SDK would build
-# collectd with every module from source.
+# collectd with every module from source, with all of yunapbx.
 
 include $(TOPDIR)/rules.mk
 
@@ -15,14 +14,14 @@ PKG_LICENSE:=GPL-2.0-or-later
 
 include $(INCLUDE_DIR)/package.mk
 
-EXTRA_DEPENDS:=luci-app-statistics (>=0), collectd-mod-exec (>=0), collectd-mod-rrdtool (>=0)
-
 define Package/yunapbx-statistics
   SECTION:=net
   CATEGORY:=Network
   SUBMENU:=Telephony
   TITLE:=YunaPBX graphs in luci-app-statistics
   DEPENDS:=+yunapbx
+  # Inside the package definition: package.mk resets it per package.
+  EXTRA_DEPENDS:=luci-app-statistics (>=0), collectd-mod-exec (>=0), collectd-mod-rrdtool (>=0)
   PKGARCH:=all
 endef
 
