@@ -201,17 +201,29 @@ jobs:
         env:
           BASE: ${{ steps.pages.outputs.base_url }}
         run: |
+          # configure-pages reports the base URL as http:// unless the
+          # repository enforces HTTPS; the commands must always use https.
+          BASE="https://${BASE#*://}"
+          REPO="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           {
-            echo '<!DOCTYPE html><meta charset="utf-8"><title>YunaPBX package feed</title>'
+            echo '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            echo '<title>YunaPBX package feed</title>'
+            echo '<style>body{font-family:sans-serif;max-width:50em;margin:2em auto;padding:0 1em;line-height:1.5}pre{background:#f4f4f4;padding:1em;overflow-x:auto}</style>'
             echo '<h1>YunaPBX package feed for OpenWrt 25.12</h1>'
-            echo '<p>Add it on the router (as root):</p><pre>'
+            echo "<p>YunaPBX turns an OpenWrt router into a small-office phone system, configured from LuCI. See the <a href=\"$REPO\">project page</a> and the <a href=\"$REPO/blob/master/docs/USER_GUIDE.md\">user guide</a>.</p>"
+            echo '<h2>Installing</h2><p>On the router, as root:</p><pre>'
             echo "wget -O /etc/apk/keys/yunapbx.pem $BASE/yunapbx.pem"
             echo "echo $BASE/25.12/packages.adb &gt;&gt; /etc/apk/repositories.d/customfeeds.list"
             echo 'apk update'
             echo 'apk add luci-app-yunapbx</pre>'
-            echo '<p>Packages:</p><ul>'
+            echo '<p>Then open Services → PBX in LuCI. Updates arrive with <code>apk upgrade</code>.</p>'
+            echo '<p>Optional packages:</p><ul>'
+            echo '<li><code>apk add yunapbx-recording</code>: call recording</li>'
+            echo '<li><code>apk add yunapbx-dongle</code>: GSM USB modems as trunks, with SMS and USSD</li>'
+            echo '<li><code>apk add yunapbx-statistics</code>: graphs in luci-app-statistics</li>'
+            echo '</ul><h2>Packages</h2><ul>'
             for f in site/25.12/*.apk; do n=${f##*/}; echo "<li><a href=\"25.12/$n\">$n</a></li>"; done
-            echo "</ul><p>Built from $GITHUB_SHA.</p>"
+            echo "</ul><p>Built from <a href=\"$REPO/commit/$GITHUB_SHA\">${GITHUB_SHA:0:12}</a>.</p>"
           } > site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:

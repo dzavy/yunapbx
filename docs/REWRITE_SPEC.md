@@ -1,7 +1,7 @@
 # YunaPBX for OpenWrt — Specification
 
 Status: draft v0.2 (LuCI edition). It supersedes v0.1, the standalone-app draft, which is in git history.
-Source material: the legacy PHP codebase in this repository (fork of Starfish PBX), in particular `db/sql-full/schema.sql`, `admin/`, `agi/` and `generator/`.
+Source material: the legacy PHP codebase (fork of Starfish PBX), now on the [`legacy`](https://github.com/dzavy/yunapbx/tree/legacy) branch, in particular `db/sql-full/schema.sql`, `admin/`, `agi/` and `generator/`. User documentation is in [USER_GUIDE.md](USER_GUIDE.md), build and test instructions in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ---
 
@@ -80,7 +80,6 @@ feed/
     po/
 tests/
   run.sh  bootstrap-host.sh  unit/  golden/<case>/{config,expected}/  errors/<case>/  integration/
-legacy/            ← the current PHP code, moved here, read-only reference
 ```
 
 **Target release:** OpenWrt 25.12 (apk). Older releases are not supported. The host test toolchain is pinned to the ucode, uci and libubox revisions 25.12 ships.
@@ -784,7 +783,7 @@ LuCI handles authentication, sessions and CSRF. YunaPBX is responsible for the r
 ## 11. Delivery phases
 
 **Phase 0 — foundation:**
-- feed/repo layout, with `legacy/` moved aside;
+- feed/repo layout, with the PHP code moved aside (later to the `legacy` branch);
 - SDK build in CI;
 - the init script and generator skeleton with validation, staging, swap, reload and the last-apply report;
 - rpcd plugin skeleton;
