@@ -163,6 +163,7 @@ pass:
 ```
 https://dzavy.github.io/yunapbx/yunapbx.pem          public key → /etc/apk/keys/
 https://dzavy.github.io/yunapbx/25.12/packages.adb   signed index
+https://dzavy.github.io/yunapbx/25.12/index.json     package versions, read by owut
 https://dzavy.github.io/yunapbx/25.12/*.apk
 ```
 

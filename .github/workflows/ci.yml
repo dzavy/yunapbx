@@ -177,6 +177,7 @@ jobs:
   # packages are architecture-independent, so one feed serves every target:
   #   <pages>/yunapbx.pem              public key, goes to /etc/apk/keys/
   #   <pages>/25.12/packages.adb       signed index
+  #   <pages>/25.12/index.json         package versions, for owut
   #   <pages>/25.12/*.apk
   # Needs the repository secret APK_SIGNING_KEY (ECDSA P-256 private key,
   # PEM) and Pages enabled with "GitHub Actions" as the source.
